@@ -107,6 +107,42 @@ function addResident(c,jobIndex){
  residents.push({mesh:g,community:c,job,name,personality,cargo,hunger:12+(serial*7)%22,energy:72+(serial*5)%25,social:45+(serial*9)%40,home:{x:(serial%3-1)*.62,z:(Math.floor(serial/3)%3-1)*.62},work:{x:job==='농부'?1.5:-1.35,z:job==='농부'?-1.35:.85},market:{x:2,z:.35},communitySpot:{x:-1.8,z:-.9},target:null,activity:'home',phase:(serial*.137+c.id*.071)%1,speed:.48+(serial%4)*.07});
 }
 communities.forEach(c=>{const count=c.pop;for(let i=0;i<count;i++)addResident(c,i);c.structureCount=4;c.facilities={home:3,farm:1,granary:0,market:0,civic:0};});
+
+// 초기 직업 배정과 인구 증가 이후에도 식량 생산·운반 인력이 유지되도록 조정합니다.
+function setResidentJob(r,job){
+ r.job=job;
+ r.work=job==='농부'?{x:1.5,z:-1.35}:{x:-1.35,z:.85};
+ r.target=null;
+ r.routeNode=null;
+ if(job==='운반꾼'&&!r.cargo){
+  r.cargo=new THREE.Mesh(new THREE.BoxGeometry(.2,.18,.2),mat(0xc69a52));
+  r.cargo.position.set(0,.53,-.035);
+  r.cargo.castShadow=true;
+  r.mesh.add(r.cargo);
+ }
+}
+function rebalanceWorkforce(c){
+ const members=residents.filter(r=>r.community===c);
+ const targetFarmers=Math.ceil(members.length*.55);
+ const targetCarriers=members.length>=5?Math.min(3,Math.floor(members.length/10)+1):0;
+ const findFlexible=()=>members.find(r=>['채집가','목수','공예가'].includes(r.job));
+ let farmers=members.filter(r=>r.job==='농부').length;
+ while(farmers<targetFarmers){
+  const candidate=findFlexible();
+  if(!candidate)break;
+  setResidentJob(candidate,'농부');
+  farmers++;
+ }
+ let carriers=members.filter(r=>r.job==='운반꾼').length;
+ while(carriers<targetCarriers){
+  const candidate=findFlexible();
+  if(!candidate)break;
+  setResidentJob(candidate,'운반꾼');
+  carriers++;
+ }
+ return {farmers,carriers};
+}
+communities.forEach(rebalanceWorkforce);
 function updateResidents(dt){
  lifeClock=(lifeClock+dt*.075)%1;
  for(const r of residents){
@@ -174,10 +210,10 @@ function updateEconomy(dt){
  for(const {c,members} of membersByCommunity){
   const farmers=members.filter(r=>r.job==='농부').length;
   const carriers=members.filter(r=>r.job==='운반꾼').length;
-  const harvest=Math.max(0,(farmers*seasonYield+c.agri*.45)/4)*fraction;
+  const harvest=Math.max(0,(farmers*seasonYield*1.2+c.agri*.45)/4)*fraction;
   c.produced=(c.produced||0)+harvest;
   c.fieldFood=(c.fieldFood||0)+harvest;
-  const moved=Math.min(c.fieldFood,((carriers*1.8+farmers*.25)/4)*fraction);
+  const moved=Math.min(c.fieldFood,((carriers*4.8+farmers*.2)/4)*fraction);
   c.fieldFood-=moved;
   c.transported=(c.transported||0)+moved;
   c.food=Math.min(100,c.food+moved);
@@ -202,6 +238,7 @@ function completeYear(){
    const count=residents.filter(r=>r.community===c).length;
    if(count<Math.max(8,Math.floor(c.food/3))&&count<45){addResident(c,count);c.pop=count+1;}
   }
+  rebalanceWorkforce(c);
   const headcount=residents.filter(r=>r.community===c).length;
   c.pop=headcount;
   const addedFacilities=updateFacilities(c);
