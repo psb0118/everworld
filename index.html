@@ -281,7 +281,7 @@ function updateTradeRoutes(dt){
    const t=trader.direction===1?trader.progress:1-trader.progress;
    const p=route.curve.getPointAt(t),tan=route.curve.getTangentAt(t);
    trader.mesh.position.set(p.x,.09+Math.abs(Math.sin(t*Math.PI*48))*.035,p.z);
-   trader.mesh.rotation.y=Math.atan2(tan.x,tan.z);
+   trader.mesh.rotation.y=Math.atan2(tan.x*trader.direction,tan.z*trader.direction);
   }
  }
 }
