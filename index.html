@@ -253,7 +253,7 @@ const SEASON_LENGTH=8;
 let last=performance.now(),simulationAccumulator=0,seasonClock=0;
 function animate(now){
  requestAnimationFrame(animate);
- const elapsed=Math.min(Math.max(0,(now-last)/1000),.1);
+ const elapsed=Math.min(Math.max(0,(now-last)/1000),.25);
  last=now;
  if(!paused){
   const simElapsed=elapsed*speed;
