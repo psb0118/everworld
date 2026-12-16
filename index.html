@@ -304,7 +304,7 @@ function advanceSeason(){
  if(completedYear){
   year++;
   season=0;
-  communities.forEach(c=>{c.produced=0;c.transported=0;c.consumed=0;});
+  communities.forEach(c=>{c.produced=0;c.transported=0;c.consumed=0;c.woodProduced=0;c.stoneProduced=0;c.woodConsumed=0;});
   completeYear();
  }else{
   season++;
