@@ -167,15 +167,75 @@ document.querySelector('#residentRoster').innerHTML=members.map(r=>'<div class="
 function chooseCommunity(id){selected=id;renderDetails();notify(communities[id].name+'을(를) 선택했습니다. 이 공동체의 변화와 발전을 관찰해 보세요.')}
 function support(kind){const c=communities[selected];if(kind==='farm'){c.agri+=1;c.focus='농업 중심';notify(c.name+'에 농업 지식을 지원했습니다. 농부의 수확량이 다음 해부터 늘어납니다.')}if(kind==='culture'){c.civic+=1;c.focus='문화와 교육';c.culture=Math.min(100,c.culture+8);notify(c.name+'의 문화 활동을 후원했습니다. 문화와 기술 교류가 활발해질 수 있습니다.')}if(kind==='trade'){c.trade+=1;c.focus='교역과 교류';c.prosperity=Math.min(100,c.prosperity+5);notify(c.name+' 주변의 교역 관계를 제안했습니다. 이웃 공동체와의 교류 효과를 관찰해 보세요.')}renderDetails();toast('발전 방향을 지원했습니다.')}
 document.querySelector('#policyFarm').onclick=()=>support('farm');document.querySelector('#policyCulture').onclick=()=>support('culture');document.querySelector('#policyTrade').onclick=()=>support('trade');
-function advanceYear(){year++;season=(season+1)%4;const facilityEvents=[];communities.forEach((c,i)=>{const seasonYield=[1.15,1.75,1.35,.3][season];const members=residents.filter(r=>r.community===c);const farmers=members.filter(r=>r.job==='농부').length;const carriers=members.filter(r=>r.job==='운반꾼').length;const harvest=Math.max(0,farmers*seasonYield+c.agri*.45);c.produced=harvest;c.fieldFood+=harvest;const moved=Math.min(c.fieldFood,carriers*1.8+farmers*.25);c.fieldFood-=moved;c.transported=moved;c.food=Math.min(100,c.food+moved);const demand=members.length*.72;c.consumed=Math.min(c.food,demand);c.food=Math.max(0,c.food-c.consumed);const shortage=demand-c.consumed;const foodFactor=shortage<=.01?(c.food>35?.9:.35):-.8;c.health=Math.max(8,Math.min(100,c.health+foodFactor*.8+(c.civic*.12)));c.tech=Math.min(100,c.tech+.55+c.civic*.22+c.trade*.12+(c.pop>45?.12:0));c.culture=Math.min(100,c.culture+.35+c.civic*.32+c.trade*.2);c.prosperity=Math.max(0,Math.min(100,c.prosperity+(c.food>40?.45:-.7)+c.trade*.12));
-if(c.food>58&&c.health>62&&year%3===0){
- const count=residents.filter(r=>r.community===c).length;
- if(count<Math.max(8,Math.floor(c.food/3))&&count<45){addResident(c,count);c.pop=count+1;}
+function processSeason(){
+ const seasonYield=[1.15,1.75,1.35,.3][season];
+ const membersByCommunity=communities.map(c=>({c,members:residents.filter(r=>r.community===c)}));
+ for(const {c,members} of membersByCommunity){
+  const farmers=members.filter(r=>r.job==='농부').length;
+  const carriers=members.filter(r=>r.job==='운반꾼').length;
+  const harvest=Math.max(0,(farmers*seasonYield+c.agri*.45)/4);
+  c.produced=(c.produced||0)+harvest;
+  c.fieldFood=(c.fieldFood||0)+harvest;
+  const moved=Math.min(c.fieldFood,(carriers*1.8+farmers*.25)/4);
+  c.fieldFood-=moved;
+  c.transported=(c.transported||0)+moved;
+  c.food=Math.min(100,c.food+moved);
+  const demand=members.length*.72/4;
+  const consumed=Math.min(c.food,demand);
+  c.consumed=(c.consumed||0)+consumed;
+  c.food=Math.max(0,c.food-consumed);
+  const shortage=demand-consumed;
+  const foodFactor=shortage<=.002?(c.food>35?.9:.35):-.8;
+  c.health=Math.max(8,Math.min(100,c.health+(foodFactor*.8)/4+(c.civic*.12)/4));
+  if(shortage>.002)c.health=Math.max(8,c.health-shortage*.22);
+  if(c.food<12)c.health=Math.max(8,c.health-1.2/4);
+ }
 }
-if(shortage>.01)c.health=Math.max(8,c.health-shortage*.22);if(c.food<12)c.health=Math.max(8,c.health-1.2);
-const headcount=residents.filter(r=>r.community===c).length;c.pop=headcount;const addedFacilities=updateFacilities(c);if(addedFacilities.length)facilityEvents.push(c.name+'에 '+addedFacilities.join('·')+' 시설이 들어섰습니다.');
-if(year%5===0){const e=c.food<20?'식량 부족을 겪고 있습니다':c.tech>60?'새로운 기술과 건축 지식이 퍼지고 있습니다':c.culture>45?'축제와 공예가 활발해지고 있습니다':'생활 방식을 조금씩 바꾸고 있습니다';c.history.push(year+'년: '+e+(c.exchange>0?' 이웃 공동체와 기술·문화 교류가 이어졌습니다.':''))}});
-applyCulturalExchange();const total=communities.reduce((a,c)=>a+c.pop,0);let message='제'+year+'년, 세 공동체는 각자의 환경에 맞춰 살아가고 있습니다.';if(year%5===0){const c=communities.reduce((a,b)=>a.tech>b.tech?a:b);message=year+'년의 기록: '+c.name+'에서 '+(c.tech>50?'도시 생활과 기술이 발전하고 있습니다.':'새로운 생활 방식이 자리 잡고 있습니다.')}if(communities.some(c=>c.food<15))message+=' 일부 지역에서 식량 사정이 나빠지고 있습니다.';if(facilityEvents.length)message+=' '+facilityEvents.join(' ');notify(message);renderDetails()}
+function completeYear(){
+ const facilityEvents=[];
+ communities.forEach(c=>{
+  c.tech=Math.min(100,c.tech+.55+c.civic*.22+c.trade*.12+(c.pop>45?.12:0));
+  c.culture=Math.min(100,c.culture+.35+c.civic*.32+c.trade*.2);
+  c.prosperity=Math.max(0,Math.min(100,c.prosperity+(c.food>40?.45:-.7)+c.trade*.12));
+  if(c.food>58&&c.health>62&&year%3===0){
+   const count=residents.filter(r=>r.community===c).length;
+   if(count<Math.max(8,Math.floor(c.food/3))&&count<45){addResident(c,count);c.pop=count+1;}
+  }
+  const headcount=residents.filter(r=>r.community===c).length;
+  c.pop=headcount;
+  const addedFacilities=updateFacilities(c);
+  if(addedFacilities.length)facilityEvents.push(c.name+'에 '+addedFacilities.join('·')+' 시설이 들어섰습니다.');
+  if(year%5===0){
+   const e=c.food<20?'식량 부족을 겪고 있습니다':c.tech>60?'새로운 기술과 건축 지식이 퍼지고 있습니다':c.culture>45?'축제와 공예가 활발해지고 있습니다':'생활 방식을 조금씩 바꾸고 있습니다';
+   c.history.push(year+'년: '+e+(c.exchange>0?' 이웃 공동체와 기술·문화 교류가 이어졌습니다.':''));
+  }
+ });
+ applyCulturalExchange();
+ let message='제'+year+'년, 세 공동체는 각자의 환경에 맞춰 살아가고 있습니다.';
+ if(year%5===0){
+  const c=communities.reduce((a,b)=>a.tech>b.tech?a:b);
+  message=year+'년의 기록: '+c.name+'에서 '+(c.tech>50?'도시 생활과 기술이 발전하고 있습니다.':'새로운 생활 방식이 자리 잡고 있습니다.');
+ }
+ if(communities.some(c=>c.food<15))message+=' 일부 지역에서 식량 사정이 나빠지고 있습니다.';
+ if(facilityEvents.length)message+=' '+facilityEvents.join(' ');
+ notify(message);
+}
+function advanceSeason(){
+ processSeason();
+ const completedYear=season===3;
+ if(completedYear){
+  year++;
+  season=0;
+  communities.forEach(c=>{c.produced=0;c.transported=0;c.consumed=0;});
+  completeYear();
+ }else{
+  season++;
+ }
+ renderDetails();
+}
+function advanceYear(){
+ for(let i=0;i<4;i++)advanceSeason();
+}
 function raycast(e){const r=renderer.domElement.getBoundingClientRect();mouse.x=((e.clientX-r.left)/r.width)*2-1;mouse.y=-((e.clientY-r.top)/r.height)*2+1;ray.setFromCamera(mouse,camera);const hits=ray.intersectObjects(settlementMeshes,true);if(hits.length){let o=hits[0].object;while(o&&!Number.isInteger(o.userData.community))o=o.parent;if(o)chooseCommunity(o.userData.community)}}
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.button===0)raycast(e)});renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
 document.querySelector('#start').onclick=()=>document.querySelector('#intro').style.display='none';document.querySelector('#showGuide').onclick=()=>document.querySelector('#intro').style.display='grid';
@@ -183,7 +243,33 @@ document.querySelector('#pause').onclick=()=>{paused=!paused;document.querySelec
 document.querySelector('#speed').onclick=()=>{speed=speed===1?2:speed===2?4:1;document.querySelector('#speed').textContent='속도 ×'+speed};
 document.querySelector('#step').onclick=()=>{advanceYear();toast('1년이 흘렀습니다.')};
 document.querySelector('#reset').onclick=()=>{if(confirm('현재 세계를 초기 상태로 되돌릴까요?'))location.reload()};
-let last=performance.now(),acc=0;function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-last)/1000,.1);last=now;if(!paused){updateResidents(dt*speed);updateTradeRoutes(dt*speed);acc+=dt*speed;if(acc>8){acc=0;advanceYear()}}controls.update();renderer.render(scene,camera)}requestAnimationFrame(animate);
+const FIXED_STEP=0.25;
+const SEASON_LENGTH=8;
+let last=performance.now(),simulationAccumulator=0,seasonClock=0;
+function animate(now){
+ requestAnimationFrame(animate);
+ const elapsed=Math.max(0,(now-last)/1000);
+ const visualDt=Math.min(elapsed,.1);
+ last=now;
+ if(!paused){
+  updateResidents(visualDt*speed);
+  updateTradeRoutes(visualDt*speed);
+  simulationAccumulator+=elapsed*speed;
+  let steps=0;
+  while(simulationAccumulator>=FIXED_STEP&&steps<120){
+   simulationAccumulator-=FIXED_STEP;
+   seasonClock+=FIXED_STEP;
+   if(seasonClock>=SEASON_LENGTH){
+    seasonClock-=SEASON_LENGTH;
+    advanceSeason();
+   }
+   steps++;
+  }
+ }
+ controls.update();
+ renderer.render(scene,camera);
+}
+requestAnimationFrame(animate);
 addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);const a=innerWidth/innerHeight;camera.left=-18*a;camera.right=18*a;camera.top=18;camera.bottom=-18;camera.updateProjectionMatrix()});
 renderDetails();
 </script></body></html>
