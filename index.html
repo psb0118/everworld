@@ -167,28 +167,29 @@ document.querySelector('#residentRoster').innerHTML=members.map(r=>'<div class="
 function chooseCommunity(id){selected=id;renderDetails();notify(communities[id].name+'을(를) 선택했습니다. 이 공동체의 변화와 발전을 관찰해 보세요.')}
 function support(kind){const c=communities[selected];if(kind==='farm'){c.agri+=1;c.focus='농업 중심';notify(c.name+'에 농업 지식을 지원했습니다. 농부의 수확량이 다음 해부터 늘어납니다.')}if(kind==='culture'){c.civic+=1;c.focus='문화와 교육';c.culture=Math.min(100,c.culture+8);notify(c.name+'의 문화 활동을 후원했습니다. 문화와 기술 교류가 활발해질 수 있습니다.')}if(kind==='trade'){c.trade+=1;c.focus='교역과 교류';c.prosperity=Math.min(100,c.prosperity+5);notify(c.name+' 주변의 교역 관계를 제안했습니다. 이웃 공동체와의 교류 효과를 관찰해 보세요.')}renderDetails();toast('발전 방향을 지원했습니다.')}
 document.querySelector('#policyFarm').onclick=()=>support('farm');document.querySelector('#policyCulture').onclick=()=>support('culture');document.querySelector('#policyTrade').onclick=()=>support('trade');
-function processSeason(){
+function updateEconomy(dt){
  const seasonYield=[1.15,1.75,1.35,.3][season];
+ const fraction=dt/SEASON_LENGTH;
  const membersByCommunity=communities.map(c=>({c,members:residents.filter(r=>r.community===c)}));
  for(const {c,members} of membersByCommunity){
   const farmers=members.filter(r=>r.job==='농부').length;
   const carriers=members.filter(r=>r.job==='운반꾼').length;
-  const harvest=Math.max(0,(farmers*seasonYield+c.agri*.45)/4);
+  const harvest=Math.max(0,(farmers*seasonYield+c.agri*.45)/4)*fraction;
   c.produced=(c.produced||0)+harvest;
   c.fieldFood=(c.fieldFood||0)+harvest;
-  const moved=Math.min(c.fieldFood,(carriers*1.8+farmers*.25)/4);
+  const moved=Math.min(c.fieldFood,((carriers*1.8+farmers*.25)/4)*fraction);
   c.fieldFood-=moved;
   c.transported=(c.transported||0)+moved;
   c.food=Math.min(100,c.food+moved);
-  const demand=members.length*.72/4;
+  const demand=members.length*.72/4*fraction;
   const consumed=Math.min(c.food,demand);
   c.consumed=(c.consumed||0)+consumed;
   c.food=Math.max(0,c.food-consumed);
   const shortage=demand-consumed;
   const foodFactor=shortage<=.002?(c.food>35?.9:.35):-.8;
-  c.health=Math.max(8,Math.min(100,c.health+(foodFactor*.8)/4+(c.civic*.12)/4));
+  c.health=Math.max(8,Math.min(100,c.health+foodFactor*.8*fraction+(c.civic*.12)*fraction));
   if(shortage>.002)c.health=Math.max(8,c.health-shortage*.22);
-  if(c.food<12)c.health=Math.max(8,c.health-1.2/4);
+  if(c.food<12)c.health=Math.max(8,c.health-1.2/4*fraction);
  }
 }
 function completeYear(){
@@ -221,7 +222,6 @@ function completeYear(){
  notify(message);
 }
 function advanceSeason(){
- processSeason();
  const completedYear=season===3;
  if(completedYear){
   year++;
@@ -234,7 +234,12 @@ function advanceSeason(){
  renderDetails();
 }
 function advanceYear(){
- for(let i=0;i<4;i++)advanceSeason();
+ for(let i=0;i<4;i++){
+  updateEconomy(SEASON_LENGTH);
+  advanceSeason();
+ }
+ seasonClock=0;
+ simulationAccumulator=0;
 }
 function raycast(e){const r=renderer.domElement.getBoundingClientRect();mouse.x=((e.clientX-r.left)/r.width)*2-1;mouse.y=-((e.clientY-r.top)/r.height)*2+1;ray.setFromCamera(mouse,camera);const hits=ray.intersectObjects(settlementMeshes,true);if(hits.length){let o=hits[0].object;while(o&&!Number.isInteger(o.userData.community))o=o.parent;if(o)chooseCommunity(o.userData.community)}}
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.button===0)raycast(e)});renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
@@ -248,22 +253,21 @@ const SEASON_LENGTH=8;
 let last=performance.now(),simulationAccumulator=0,seasonClock=0;
 function animate(now){
  requestAnimationFrame(animate);
- const elapsed=Math.max(0,(now-last)/1000);
- const visualDt=Math.min(elapsed,.1);
+ const elapsed=Math.min(Math.max(0,(now-last)/1000),.1);
  last=now;
  if(!paused){
-  updateResidents(visualDt*speed);
-  updateTradeRoutes(visualDt*speed);
-  simulationAccumulator+=elapsed*speed;
-  let steps=0;
-  while(simulationAccumulator>=FIXED_STEP&&steps<120){
+  const simElapsed=elapsed*speed;
+  updateResidents(simElapsed);
+  updateTradeRoutes(simElapsed);
+  simulationAccumulator+=simElapsed;
+  while(simulationAccumulator>=FIXED_STEP){
    simulationAccumulator-=FIXED_STEP;
+   updateEconomy(FIXED_STEP);
    seasonClock+=FIXED_STEP;
    if(seasonClock>=SEASON_LENGTH){
     seasonClock-=SEASON_LENGTH;
     advanceSeason();
    }
-   steps++;
   }
  }
  controls.update();
