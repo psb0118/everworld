@@ -15,11 +15,14 @@ import {
   ECONOMY,
   estimateCustomerDemand,
   estimateWaitMinutes,
+  establishFranchise,
   establishHeadquarters,
   EXPIRY_POLICY,
+  FRANCHISE_POLICY,
   getBrandAverageRating,
   getDistrict,
   getEffectiveMenuPrice,
+  getFranchiseDailyRevenue,
   getIngredientCapacity,
   getInteriorUpgrade,
   getKitchenCapacity,
@@ -49,6 +52,7 @@ import {
   moveDistrict,
   openSecondBranch,
   placeSupplierOrder,
+  recruitFranchisee,
   removeMenu,
   runBusinessDay,
   SEAT_POLICY,
@@ -59,9 +63,11 @@ import {
   setEmployeeWage,
   setExpiryResponse,
   setMenuPrice,
+  setRoyaltyRate,
   STAFF_POLICY,
   STORE_GRADES,
   SUPPLIERS,
+  terminateFranchisee,
   trainEmployee,
   upgradeInterior,
   upgradeKitchen,
@@ -1502,5 +1508,148 @@ describe("headquarters, logistics, and group purchasing", () => {
     const next = runBusinessDay(hq);
     expect(next.secondBranch?.headquarters).toEqual(next.headquarters);
     expect(next.history[0].branchResults).toHaveLength(1);
+  });
+});
+
+describe("franchise and franchisee management", () => {
+  it("requires headquarters and cash to establish a franchise", () => {
+    const initial = createInitialState();
+    expect(initial.franchise.established).toBe(false);
+    expect(initial.franchise.royaltyRate).toBe(FRANCHISE_POLICY.defaultRoyaltyRate);
+    expect(initial.franchise.franchisees).toEqual([]);
+    const noHq = establishFranchise(initial);
+    expect(noHq.established).toBe(false);
+    expect(noHq.reason).toContain("본사");
+    const branchOnly = openSecondBranch(initial, "station").state;
+    expect(establishFranchise(branchOnly).reason).toContain("본사");
+    const hq = establishHeadquarters(branchOnly).state;
+    const poor = establishFranchise({ ...hq, cash: 10 });
+    expect(poor.established).toBe(false);
+    expect(poor.reason).toContain("비용");
+    const franchise = establishFranchise(hq);
+    expect(franchise.established).toBe(true);
+    expect(franchise.state.cash).toBe(hq.cash - FRANCHISE_POLICY.openingCost);
+    expect(franchise.state.franchise.established).toBe(true);
+    expect(establishFranchise(franchise.state).reason).toContain("이미");
+  });
+
+  it("recruits, limits, and terminates franchisees", () => {
+    const initial = createInitialState();
+    const branchOnly = openSecondBranch(initial, "station").state;
+    const notReady = recruitFranchisee(branchOnly, "station");
+    expect(notReady.recruited).toBe(false);
+    expect(notReady.reason).toContain("프랜차이즈");
+    const hq = establishHeadquarters(branchOnly).state;
+    const state = establishFranchise(hq).state;
+    expect(recruitFranchisee(state, "moon" as DistrictId).reason).toContain("알 수 없는");
+    expect(recruitFranchisee({ ...state, cash: 10 }, "station").reason).toContain("비용");
+    expect(recruitFranchisee({ ...state, reputation: 0 }, "station").reason).toContain("평판");
+    const recruited = recruitFranchisee(state, "university");
+    expect(recruited.recruited).toBe(true);
+    expect(recruited.state.franchise.franchisees).toHaveLength(1);
+    expect(recruited.franchisee?.districtId).toBe("university");
+    expect(recruited.franchisee?.satisfaction).toBe(FRANCHISE_POLICY.startingSatisfaction);
+    expect(recruited.state.cash).toBe(
+      state.cash - FRANCHISE_POLICY.recruitingCost + FRANCHISE_POLICY.franchiseFee,
+    );
+    expect(recruited.state.franchise.totalFees).toBe(FRANCHISE_POLICY.franchiseFee);
+    expect(recruited.state.franchise.totalRecruitingCosts).toBe(FRANCHISE_POLICY.recruitingCost);
+
+    let full = state;
+    for (let i = 0; i < FRANCHISE_POLICY.maxFranchisees; i += 1) {
+      const result = recruitFranchisee(full, "station");
+      expect(result.recruited).toBe(true);
+      full = result.state;
+    }
+    expect(full.franchise.franchisees).toHaveLength(FRANCHISE_POLICY.maxFranchisees);
+    expect(recruitFranchisee(full, "station").reason).toContain("최대");
+
+    const targetId = recruited.franchisee?.id;
+    if (!targetId) throw new Error("missing franchisee");
+    const terminated = terminateFranchisee(recruited.state, targetId);
+    expect(terminated.terminated).toBe(true);
+    expect(terminated.state.franchise.franchisees).toHaveLength(0);
+    expect(terminateFranchisee(recruited.state, "missing").reason).toContain("찾을 수 없");
+  });
+
+  it("sets royalty rates and records daily royalty income", () => {
+    const initial = createInitialState();
+    const branchOnly = openSecondBranch(initial, "station").state;
+    const hq = establishHeadquarters(branchOnly).state;
+    const base = establishFranchise(hq).state;
+    expect(setRoyaltyRate(branchOnly, 0.05).reason).toContain("프랜차이즈");
+    const invalid = setRoyaltyRate(base, Number.NaN);
+    expect(invalid.updated).toBe(false);
+    expect(invalid.state).toBe(base);
+    expect(invalid.reason).toContain("올바르지");
+    expect(setRoyaltyRate(base, 0.5).state.franchise.royaltyRate).toBe(FRANCHISE_POLICY.maxRoyaltyRate);
+    expect(setRoyaltyRate(base, 0).state.franchise.royaltyRate).toBe(FRANCHISE_POLICY.minRoyaltyRate);
+    const updated = setRoyaltyRate(base, 0.05);
+    expect(updated.updated).toBe(true);
+    expect(updated.state.franchise.royaltyRate).toBe(0.05);
+
+    const recruited = recruitFranchisee(base, "downtown");
+    if (!recruited.franchisee) throw new Error("missing franchisee");
+    const next = runBusinessDay(recruited.state);
+    const mainReport = next.history[0];
+    const expectedRevenue = getFranchiseDailyRevenue(recruited.state, "downtown");
+    const expectedRoyalty = Math.round(expectedRevenue * FRANCHISE_POLICY.defaultRoyaltyRate * 100) / 100;
+    expect(mainReport.royaltyIncome).toBe(expectedRoyalty);
+    expect(mainReport.franchiseResults).toHaveLength(1);
+    expect(mainReport.franchiseResults[0].districtId).toBe("downtown");
+    expect(mainReport.franchiseResults[0].districtName).toBe("번화가 중심가");
+    expect(mainReport.franchiseResults[0].revenue).toBe(expectedRevenue);
+    expect(mainReport.franchiseResults[0].royalty).toBe(expectedRoyalty);
+    expect(mainReport.franchiseResults[0].left).toBe(false);
+    expect(next.franchise.totalRoyalties).toBeCloseTo(expectedRoyalty, 5);
+    expect(next.franchise.franchisees).toHaveLength(1);
+    expect(next.franchise.franchisees[0].totalRoyalties).toBeCloseTo(expectedRoyalty, 5);
+    expect(next.franchise.franchisees[0].lastRoyalty).toBeCloseTo(expectedRoyalty, 5);
+    expect(next.franchise.franchisees[0].satisfaction).toBeCloseTo(
+      FRANCHISE_POLICY.startingSatisfaction + FRANCHISE_POLICY.dailySatisfactionBase,
+      5,
+    );
+    expect(mainReport.netProfit).toBeCloseTo(
+      mainReport.revenue -
+        mainReport.ingredientCost -
+        mainReport.expiredCost -
+        mainReport.wages -
+        mainReport.rent -
+        mainReport.utilities +
+        mainReport.royaltyIncome -
+        mainReport.tax,
+      5,
+    );
+  });
+
+  it("raises franchisee satisfaction with logistics and lower royalties and closes unhappy franchisees", () => {
+    const hq = establishHeadquarters(openSecondBranch(createInitialState(), "station").state).state;
+    const central = upgradeLogistics(upgradeLogistics(hq).state).state;
+    const franchise = establishFranchise(central).state;
+    const recruited = recruitFranchisee(franchise, "station");
+    if (!recruited.franchisee) throw new Error("missing franchisee");
+    const lowRate = setRoyaltyRate(recruited.state, FRANCHISE_POLICY.minRoyaltyRate).state;
+    const supported = runBusinessDay(lowRate);
+    expect(supported.franchise.franchisees[0].satisfaction).toBeCloseTo(
+      FRANCHISE_POLICY.startingSatisfaction +
+        FRANCHISE_POLICY.dailySatisfactionBase +
+        FRANCHISE_POLICY.logisticsSupportPerLevel * 2 +
+        (FRANCHISE_POLICY.defaultRoyaltyRate - FRANCHISE_POLICY.minRoyaltyRate) *
+          FRANCHISE_POLICY.royaltySensitivity,
+      5,
+    );
+
+    const unhappy = {
+      ...recruited.state,
+      franchise: {
+        ...recruited.state.franchise,
+        franchisees: recruited.state.franchise.franchisees.map((item) => ({ ...item, satisfaction: 29 })),
+      },
+    };
+    const left = runBusinessDay(unhappy);
+    expect(left.history[0].franchiseResults).toHaveLength(1);
+    expect(left.history[0].franchiseResults[0].left).toBe(true);
+    expect(left.history[0].royaltyIncome).toBe(0);
+    expect(left.franchise.franchisees).toHaveLength(0);
   });
 });

@@ -198,6 +198,8 @@ export interface DailyReport {
   autoOrders: AutoOrderRecord[];
   menuSales: MenuSale[];
   branchResults: BranchResult[];
+  royaltyIncome: number;
+  franchiseResults: FranchiseResult[];
 }
 
 export interface BusinessState {
@@ -214,6 +216,7 @@ export interface BusinessState {
   staff: number;
   employees: Employee[];
   headquarters: HeadquartersState;
+  franchise: FranchiseState;
   manager: Manager | null;
   autoManage: boolean;
   competitorPrice: number;
@@ -288,6 +291,36 @@ export interface LogisticsLevel {
   capacityBonus: number;
   deliverySpeedup: number;
   description: string;
+}
+
+export interface FranchiseeState {
+  id: string;
+  name: string;
+  districtId: DistrictId;
+  joinedOn: number;
+  satisfaction: number;
+  totalRoyalties: number;
+  lastRoyalty: number;
+}
+
+export interface FranchiseState {
+  established: boolean;
+  royaltyRate: number;
+  franchisees: FranchiseeState[];
+  totalRoyalties: number;
+  totalFees: number;
+  totalRecruitingCosts: number;
+}
+
+export interface FranchiseResult {
+  franchiseeId: string;
+  name: string;
+  districtId: DistrictId;
+  districtName: string;
+  revenue: number;
+  royalty: number;
+  satisfactionAfter: number;
+  left: boolean;
 }
 
 export const ECONOMY = {
@@ -391,6 +424,23 @@ export const LOGISTICS_LEVELS: readonly LogisticsLevel[] = [
     description: "구매 비용이 15% 줄고 창고 한도가 35% 늘며, 모든 공급업체 납품이 하루 빨라져.",
   },
 ] as const;
+
+export const FRANCHISE_POLICY = {
+  openingCost: 3_000,
+  recruitingCost: 300,
+  franchiseFee: 1_200,
+  baseDailyRevenue: 700,
+  defaultRoyaltyRate: 0.08,
+  minRoyaltyRate: 0.03,
+  maxRoyaltyRate: 0.15,
+  maxFranchisees: 4,
+  minReputation: 50,
+  startingSatisfaction: 70,
+  leaveThreshold: 30,
+  dailySatisfactionBase: -0.5,
+  logisticsSupportPerLevel: 0.4,
+  royaltySensitivity: 40,
+} as const;
 
 export const COOKING = {
   baseMinutes: 6,
@@ -673,6 +723,14 @@ export function createInitialState(): BusinessState {
     staff: ECONOMY.startingStaff,
     employees,
     headquarters: { established: false, logisticsLevel: 0 },
+    franchise: {
+      established: false,
+      royaltyRate: FRANCHISE_POLICY.defaultRoyaltyRate,
+      franchisees: [],
+      totalRoyalties: 0,
+      totalFees: 0,
+      totalRecruitingCosts: 0,
+    },
     manager: null,
     autoManage: false,
     competitorPrice: 14,
@@ -1241,6 +1299,127 @@ export function upgradeLogistics(
   };
 }
 
+export function getFranchiseDailyRevenue(state: BusinessState, districtId: DistrictId): number {
+  const district = DISTRICTS.find((item) => item.id === districtId);
+  if (!district) throw new Error(`알 수 없는 상권: ${districtId}`);
+  const trafficFactor = district.footTraffic / district.competition;
+  const brandFactor = 0.75 + clamp(state.reputation, 0, 100) / 200;
+  return Math.round(FRANCHISE_POLICY.baseDailyRevenue * trafficFactor * district.spendingPower * brandFactor);
+}
+
+export function establishFranchise(
+  state: BusinessState,
+): { state: BusinessState; established: boolean; reason?: string } {
+  if (state.franchise.established) {
+    return { state, established: false, reason: "이미 프랜차이즈를 운영 중입니다." };
+  }
+  if (!state.headquarters.established) {
+    return { state, established: false, reason: "본사를 먼저 설립해 주세요." };
+  }
+  if (state.cash < FRANCHISE_POLICY.openingCost) {
+    return { state, established: false, reason: "프랜차이즈 설립 비용이 부족합니다." };
+  }
+  return {
+    state: {
+      ...state,
+      cash: state.cash - FRANCHISE_POLICY.openingCost,
+      franchise: { ...state.franchise, established: true },
+    },
+    established: true,
+  };
+}
+
+export function recruitFranchisee(
+  state: BusinessState,
+  districtId: DistrictId,
+): { state: BusinessState; recruited: boolean; franchisee?: FranchiseeState; reason?: string } {
+  if (!state.franchise.established) {
+    return { state, recruited: false, reason: "프랜차이즈를 먼저 설립해 주세요." };
+  }
+  const district = DISTRICTS.find((item) => item.id === districtId);
+  if (!district) return { state, recruited: false, reason: "알 수 없는 상권입니다." };
+  if (state.reputation < FRANCHISE_POLICY.minReputation) {
+    return { state, recruited: false, reason: "브랜드 평판이 낮아 가맹점을 모집할 수 없습니다." };
+  }
+  if (state.franchise.franchisees.length >= FRANCHISE_POLICY.maxFranchisees) {
+    return {
+      state,
+      recruited: false,
+      reason: `가맹점은 최대 ${FRANCHISE_POLICY.maxFranchisees}곳까지 운영할 수 있습니다.`,
+    };
+  }
+  if (state.cash < FRANCHISE_POLICY.recruitingCost) {
+    return { state, recruited: false, reason: "가맹점 모집 비용이 부족합니다." };
+  }
+  let sequence = state.franchise.franchisees.length + 1;
+  let id = `franchise-${sequence}`;
+  while (state.franchise.franchisees.some((item) => item.id === id)) {
+    sequence += 1;
+    id = `franchise-${sequence}`;
+  }
+  const franchisee: FranchiseeState = {
+    id,
+    name: `${district.name} ${sequence}호 가맹점`,
+    districtId: district.id,
+    joinedOn: state.day,
+    satisfaction: FRANCHISE_POLICY.startingSatisfaction,
+    totalRoyalties: 0,
+    lastRoyalty: 0,
+  };
+  return {
+    state: {
+      ...state,
+      cash: state.cash - FRANCHISE_POLICY.recruitingCost + FRANCHISE_POLICY.franchiseFee,
+      franchise: {
+        ...state.franchise,
+        franchisees: [...state.franchise.franchisees, franchisee],
+        totalFees: state.franchise.totalFees + FRANCHISE_POLICY.franchiseFee,
+        totalRecruitingCosts: state.franchise.totalRecruitingCosts + FRANCHISE_POLICY.recruitingCost,
+      },
+    },
+    recruited: true,
+    franchisee,
+  };
+}
+
+export function setRoyaltyRate(
+  state: BusinessState,
+  rate: number,
+): { state: BusinessState; updated: boolean; reason?: string } {
+  if (!state.franchise.established) {
+    return { state, updated: false, reason: "프랜차이즈를 먼저 설립해 주세요." };
+  }
+  if (!Number.isFinite(rate)) {
+    return { state, updated: false, reason: "로열티 비율이 올바르지 않습니다." };
+  }
+  const royaltyRate =
+    Math.round(clamp(rate, FRANCHISE_POLICY.minRoyaltyRate, FRANCHISE_POLICY.maxRoyaltyRate) * 100) / 100;
+  return {
+    state: { ...state, franchise: { ...state.franchise, royaltyRate } },
+    updated: true,
+  };
+}
+
+export function terminateFranchisee(
+  state: BusinessState,
+  franchiseeId: string,
+): { state: BusinessState; terminated: boolean; reason?: string } {
+  const target = state.franchise.franchisees.find((item) => item.id === franchiseeId);
+  if (!state.franchise.established || !target) {
+    return { state, terminated: false, reason: "가맹점을 찾을 수 없습니다." };
+  }
+  return {
+    state: {
+      ...state,
+      franchise: {
+        ...state.franchise,
+        franchisees: state.franchise.franchisees.filter((item) => item.id !== franchiseeId),
+      },
+    },
+    terminated: true,
+  };
+}
+
 export function isAutoManageActive(state: BusinessState): boolean {
   return state.manager !== null && state.autoManage;
 }
@@ -1693,12 +1872,64 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
   if (autoActive && adjustedSales > 0) managerActions.push("긴급 메뉴 조정");
   const rent = getDistrict(workingState).dailyRent;
   const utilities = ECONOMY.dailyUtilities;
+  const franchiseResults: FranchiseResult[] = [];
+  let royaltyIncome = 0;
+  let franchise = state.franchise;
+  if (franchise.established) {
+    const logisticsSupport = getLogisticsLevel(workingState).level * FRANCHISE_POLICY.logisticsSupportPerLevel;
+    const rateEffect =
+      (FRANCHISE_POLICY.defaultRoyaltyRate - franchise.royaltyRate) * FRANCHISE_POLICY.royaltySensitivity;
+    const nextFranchisees: FranchiseeState[] = [];
+    for (const franchisee of franchise.franchisees) {
+      const district = DISTRICTS.find((item) => item.id === franchisee.districtId);
+      if (!district) continue;
+      const dailyRevenue = getFranchiseDailyRevenue(workingState, franchisee.districtId);
+      const royalty = Math.round(dailyRevenue * franchise.royaltyRate * 100) / 100;
+      const satisfaction = clamp(
+        Math.round(
+          (franchisee.satisfaction +
+            FRANCHISE_POLICY.dailySatisfactionBase +
+            logisticsSupport +
+            rateEffect) *
+            10,
+        ) / 10,
+        0,
+        100,
+      );
+      const left = satisfaction < FRANCHISE_POLICY.leaveThreshold;
+      if (!left) {
+        royaltyIncome += royalty;
+        nextFranchisees.push({
+          ...franchisee,
+          satisfaction,
+          lastRoyalty: royalty,
+          totalRoyalties: Math.round((franchisee.totalRoyalties + royalty) * 100) / 100,
+        });
+      }
+      franchiseResults.push({
+        franchiseeId: franchisee.id,
+        name: franchisee.name,
+        districtId: franchisee.districtId,
+        districtName: district.name,
+        revenue: dailyRevenue,
+        royalty: left ? 0 : royalty,
+        satisfactionAfter: satisfaction,
+        left,
+      });
+    }
+    royaltyIncome = Math.round(royaltyIncome * 100) / 100;
+    franchise = {
+      ...franchise,
+      franchisees: nextFranchisees,
+      totalRoyalties: Math.round((franchise.totalRoyalties + royaltyIncome) * 100) / 100,
+    };
+  }
   // 식재료 구매 시 현금은 이미 차감된다. 따라서 손익에는 사용·폐기 원가를 반영하되,
   // 현금 흐름에서는 같은 재료비를 다시 차감하지 않는다.
-  const operatingProfit = revenue - ingredientCost - expiredCost - wages - rent - utilities;
+  const operatingProfit = revenue - ingredientCost - expiredCost - wages - rent - utilities + royaltyIncome;
   const tax = Math.max(0, operatingProfit * ECONOMY.taxRate);
   const netProfit = operatingProfit - tax;
-  const cashFlow = revenue - wages - rent - utilities - tax;
+  const cashFlow = revenue - wages - rent - utilities - tax + royaltyIncome;
   const serviceRatio = customersWanted === 0 ? 1 : customersServed / customersWanted;
   const hygiene = clamp(
     Math.round(
@@ -1802,6 +2033,8 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     autoOrders,
     menuSales,
     branchResults: [],
+    royaltyIncome,
+    franchiseResults,
   };
 
   return {
@@ -1821,6 +2054,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     competitorPrice,
     economyIndex,
     employees,
+    franchise,
     history: [report, ...state.history].slice(0, 14),
   };
 }

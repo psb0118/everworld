@@ -14,10 +14,13 @@ import {
   ECONOMY,
   estimateCustomerDemand,
   estimateWaitMinutes,
+  establishFranchise,
   establishHeadquarters,
   EXPIRY_POLICY,
+  FRANCHISE_POLICY,
   getBrandAverageRating,
   getDistrict,
+  getFranchiseDailyRevenue,
   getEffectiveMenuPrice,
   getIngredientCapacity,
   getInteriorUpgrade,
@@ -46,12 +49,14 @@ import {
   moveDistrict,
   openSecondBranch,
   placeSupplierOrder,
+  recruitFranchisee,
   removeMenu,
   runBusinessDay,
   SEAT_UPGRADES,
   SECOND_STORE_POLICY,
   setAutoManage,
   setAutoOrderRule,
+  setRoyaltyRate,
   setEmployeeWage,
   setExpiryResponse,
   setMenuPrice,
@@ -59,6 +64,7 @@ import {
   STARTING_DISTRICT_ID,
   STORE_GRADES,
   SUPPLIERS,
+  terminateFranchisee,
   trainEmployee,
   upgradeInterior,
   upgradeKitchen,
@@ -116,6 +122,10 @@ app.innerHTML = `
       <section class="hq-panel panel">
         <div class="section-heading"><div><p class="eyebrow">HEADQUARTERS</p><h2>본사·물류·공동 구매</h2></div><span class="grade-badge" id="hqBadge">-</span></div>
         <div id="hqPanel"></div>
+      </section>
+      <section class="franchise-panel panel">
+        <div class="section-heading"><div><p class="eyebrow">FRANCHISE</p><h2>프랜차이즈와 가맹점 관리</h2></div><span class="grade-badge" id="franchiseBadge">-</span></div>
+        <div id="franchisePanel"></div>
       </section>
       <section class="report-card">
         <div class="section-heading"><div><p class="eyebrow">DAILY REPORT</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
@@ -355,6 +365,13 @@ function renderReport(report: DailyReport): string {
         `<small class="branch-result">${escapeHtml(branch.branchName)} (${escapeHtml(branch.districtName)}) 손익 ${formatSignedMoney(branch.netProfit)} · 매출 ${money(branch.revenue)} · 손님 ${branch.customersServed}명</small>`,
     )
     .join("");
+  const franchiseResults = report.franchiseResults ?? [];
+  const royaltyIncome = report.royaltyIncome ?? 0;
+  const leftCount = franchiseResults.filter((item) => item.left).length;
+  const franchiseLabel =
+    royaltyIncome > 0 || franchiseResults.length > 0
+      ? `프랜차이즈 로열티 ${formatSignedMoney(royaltyIncome)} · 가맹점 ${franchiseResults.length - leftCount}곳${leftCount > 0 ? ` · 계약 종료 ${leftCount}곳` : ""}`
+      : "";
   const reviewLines = report.reviews
     .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
     .join("");
@@ -374,9 +391,67 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
+  `;
+}
+
+function renderFranchisePanel(): string {
+  const franchise = state.franchise;
+  if (!franchise.established) {
+    return `
+      <div class="hq-card">
+        <p class="hint">본사를 세운 뒤 프랜차이즈를 시작하면 가맹점을 모집하고 매일 매출의 로열티를 받을 수 있어. 설립비는 ${money(FRANCHISE_POLICY.openingCost)}이야.</p>
+        <button class="buy-button" data-establish-franchise ${state.headquarters.established ? "" : "disabled"}>프랜차이즈 설립 · ${money(FRANCHISE_POLICY.openingCost)}</button>
+        <small>${state.headquarters.established ? "가맹점을 모집하면 가맹비를 받고 매일 로열티가 들어와." : "본사를 먼저 설립해야 프랜차이즈를 시작할 수 있어."}</small>
+      </div>
+    `;
+  }
+  const ratePercent = Math.round(franchise.royaltyRate * 100);
+  const canRecruit = franchise.franchisees.length < FRANCHISE_POLICY.maxFranchisees;
+  const items = franchise.franchisees
+    .map((item) => {
+      const district = DISTRICTS.find((entry) => entry.id === item.districtId);
+      const expectedRevenue = getFranchiseDailyRevenue(state, item.districtId);
+      const expectedRoyalty = Math.round(expectedRevenue * franchise.royaltyRate * 100) / 100;
+      return `
+        <article class="franchise-item">
+          <div class="branch-top"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(district?.name ?? item.districtId)} · ${item.joinedOn}일차 가입</span></div>
+          <small>만족도 ${item.satisfaction.toFixed(1)} / 100 · 하루 예상 매출 ${money(expectedRevenue)} · 예상 로열티 ${money(expectedRoyalty)}</small>
+          <small>누적 로열티 ${money(item.totalRoyalties)} · 최근 로열티 ${money(item.lastRoyalty)}</small>
+          <button class="menu-delete" data-terminate-franchisee="${item.id}">계약 해지</button>
+        </article>
+      `;
+    })
+    .join("");
+  return `
+    <div class="hq-summary">
+      <div><small>로열티 비율</small><strong>${ratePercent}%</strong></div>
+      <div><small>가맹점</small><strong>${franchise.franchisees.length} / ${FRANCHISE_POLICY.maxFranchisees}곳</strong></div>
+      <div><small>누적 로열티</small><strong>${money(franchise.totalRoyalties)}</strong></div>
+    </div>
+    <div class="franchise-toolbar">
+      <div class="franchise-rate">
+        <span><b>로열티 비율</b><small>${Math.round(FRANCHISE_POLICY.minRoyaltyRate * 100)}~${Math.round(FRANCHISE_POLICY.maxRoyaltyRate * 100)}%</small></span>
+        <span>
+          <button data-royalty-delta="-0.01" ${franchise.royaltyRate <= FRANCHISE_POLICY.minRoyaltyRate ? "disabled" : ""}>−</button>
+          <strong>${ratePercent}%</strong>
+          <button data-royalty-delta="0.01" ${franchise.royaltyRate >= FRANCHISE_POLICY.maxRoyaltyRate ? "disabled" : ""}>+</button>
+        </span>
+      </div>
+      <div class="franchise-open-row">
+        <select id="franchiseDistrict" aria-label="가맹점 상권">
+          ${DISTRICTS.map((district) => `<option value="${district.id}" ${district.id === STARTING_DISTRICT_ID ? "selected" : ""}>${escapeHtml(district.name)}</option>`).join("")}
+        </select>
+        <button class="buy-button" data-recruit-franchisee ${canRecruit ? "" : "disabled"}>가맹점 모집 · ${money(FRANCHISE_POLICY.recruitingCost)}</button>
+      </div>
+      <small class="hint">가맹점은 계약 시 가맹비 ${money(FRANCHISE_POLICY.franchiseFee)}를 내고 매일 매출의 ${ratePercent}%를 로열티로 내. 만족도가 ${FRANCHISE_POLICY.leaveThreshold} 미만이면 계약이 끝나. 로열티를 낮추거나 물류 투자로 만족도를 높여.</small>
+      <small class="hint">누적 가맹비 수입 ${money(franchise.totalFees)} · 누적 모집비 ${money(franchise.totalRecruitingCosts)}</small>
+    </div>
+    <div class="franchise-list">
+      ${items || '<p class="empty-state">아직 가맹점이 없어. 상권을 고르고 가맹점을 모집해 봐.</p>'}
+    </div>
   `;
 }
 
@@ -578,6 +653,10 @@ function render(): void {
   $("#branchPanel").innerHTML = renderBranchPanel();
   $("#hqBadge").textContent = state.headquarters.established ? getLogisticsLevel(state).name : "미설립";
   $("#hqPanel").innerHTML = renderHqPanel();
+  $("#franchiseBadge").textContent = state.franchise.established
+    ? `가맹점 ${state.franchise.franchisees.length}곳`
+    : "미설립";
+  $("#franchisePanel").innerHTML = renderFranchisePanel();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
   const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
@@ -879,6 +958,46 @@ $("#districtList").addEventListener("click", (event) => {
   state = result.state;
   if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어.");
   render();
+});
+
+$("#franchisePanel").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.closest("[data-establish-franchise]")) {
+    const result = establishFranchise(state);
+    state = result.state;
+    if (!result.established) showMessage(result.reason ?? "프랜차이즈를 설립할 수 없어.");
+    render();
+    return;
+  }
+  const royaltyButton = target.closest<HTMLButtonElement>("[data-royalty-delta]");
+  if (royaltyButton) {
+    const delta = Number(royaltyButton.dataset.royaltyDelta);
+    if (!Number.isFinite(delta)) return;
+    const result = setRoyaltyRate(state, state.franchise.royaltyRate + delta);
+    state = result.state;
+    if (!result.updated) showMessage(result.reason ?? "로열티 비율을 바꿀 수 없어.");
+    render();
+    return;
+  }
+  if (target.closest("[data-recruit-franchisee]")) {
+    const select = document.querySelector<HTMLSelectElement>("#franchiseDistrict");
+    const districtId = (select?.value ?? STARTING_DISTRICT_ID) as DistrictId;
+    const result = recruitFranchisee(state, districtId);
+    state = result.state;
+    if (!result.recruited) showMessage(result.reason ?? "가맹점을 모집할 수 없어.");
+    render();
+    return;
+  }
+  const terminateButton = target.closest<HTMLButtonElement>("[data-terminate-franchisee]");
+  if (terminateButton) {
+    const franchiseeId = terminateButton.dataset.terminateFranchisee;
+    if (!franchiseeId) return;
+    const result = terminateFranchisee(state, franchiseeId);
+    state = result.state;
+    if (!result.terminated) showMessage(result.reason ?? "가맹점 계약을 해지할 수 없어.");
+    render();
+  }
 });
 
 $("#hqPanel").addEventListener("click", (event) => {
