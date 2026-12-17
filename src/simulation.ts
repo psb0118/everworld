@@ -269,6 +269,7 @@ export function createInitialState(): BusinessState {
 }
 
 export function setMenuPrice(state: BusinessState, menuId: string, price: number): BusinessState {
+  if (!Number.isFinite(price)) return state;
   return {
     ...state,
     menus: state.menus.map((menu) =>
@@ -280,6 +281,7 @@ export function setMenuPrice(state: BusinessState, menuId: string, price: number
 }
 
 export function changeStaff(state: BusinessState, delta: number): BusinessState {
+  if (!Number.isFinite(delta)) return state;
   const nextStaff = clamp(state.staff + Math.trunc(delta), 1, 8);
   const hires = Math.max(0, nextStaff - state.staff);
   const hiringBill = hires * ECONOMY.hiringCost;
@@ -299,7 +301,8 @@ export function buyIngredient(
     .reduce((sum, order) => sum + order.quantity, 0);
   const availableSpace = Math.max(0, definition.capacity - current - reservedIncoming);
   const affordable = Math.floor(state.cash / definition.unitCost);
-  const purchased = Math.min(availableSpace, Math.max(0, Math.floor(quantity)), affordable);
+  const requestedQuantity = Number.isFinite(quantity) ? Math.max(0, Math.floor(quantity)) : 0;
+  const purchased = Math.min(availableSpace, requestedQuantity, affordable);
   const cost = purchased * definition.unitCost;
   if (purchased === 0) return { state, purchased: 0, cost: 0 };
 
@@ -333,6 +336,9 @@ export function placeSupplierOrder(
   const supplier = SUPPLIERS.find((item) => item.id === definition.supplierId);
   if (!supplier) return { state, order: null, reason: "공급업체를 찾을 수 없습니다." };
 
+  if (!Number.isFinite(quantity)) {
+    return { state, order: null, reason: "주문 수량이 올바르지 않습니다." };
+  }
   const requested = Math.max(0, Math.floor(quantity));
   const pendingQuantity = state.supplierOrders
     .filter((order) => order.ingredientId === ingredientId && order.status === "pending")
