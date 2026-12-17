@@ -110,12 +110,16 @@ function renderIngredients(): string {
   return INGREDIENTS.map((definition) => {
     const stock = state.ingredients.find((item) => item.id === definition.id)?.quantity ?? 0;
     const percentage = Math.min(100, (stock / definition.capacity) * 100);
+    const nextBatch = state.ingredientBatches
+      .filter((batch) => batch.ingredientId === definition.id && batch.quantity > 0)
+      .sort((a, b) => a.expiresOn - b.expiresOn)[0];
+    const expiryLabel = nextBatch ? `소비기한 ${nextBatch.expiresOn}일차` : "재고 없음";
     return `
       <article class="ingredient-item">
         <div class="ingredient-top"><strong>${definition.name}</strong><span>${stock} / ${definition.capacity} ${definition.unit}</span></div>
         <div class="stock-track"><span style="width:${percentage}%"></span></div>
         <div class="ingredient-bottom">
-          <small>구매 단가 ${money(definition.unitCost)}</small>
+          <small>구매 단가 ${money(definition.unitCost)} · ${expiryLabel}</small>
           <button data-buy-ingredient="${definition.id}" class="buy-button">+${20} 구매</button>
         </div>
       </article>
@@ -128,9 +132,13 @@ function renderReport(report: DailyReport): string {
   const resultClass = report.netProfit >= 0 ? "positive" : "negative";
   const sales = report.menuSales.filter((sale) => sale.sold > 0)
     .map((sale) => `${sale.menuName} ${sale.sold}개`).join(" · ") || "판매 없음";
+  const expiredCount = report.expiredIngredients.reduce((sum, item) => sum + item.quantity, 0);
+  const wasteLabel = expiredCount > 0
+    ? `폐기 ${expiredCount}인분 · 손실 ${money(report.expiredCost)}`
+    : "폐기 없음";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small></div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small></div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
