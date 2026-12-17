@@ -122,6 +122,7 @@ describe("restaurant menu and ingredient simulation", () => {
       ...initial,
       menus: [initial.menus[2]],
       ingredientBatches: [
+        ...initial.ingredientBatches.filter((batch) => batch.ingredientId !== "rice"),
         { id: "soon-rice", ingredientId: "rice" as const, quantity: 5, purchasedOn: 1, expiresOn: 5 },
         { id: "later-rice", ingredientId: "rice" as const, quantity: 100, purchasedOn: 1, expiresOn: 20 },
       ],
