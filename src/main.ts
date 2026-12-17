@@ -1,14 +1,18 @@
 import * as THREE from "three";
 import "./style.css";
 import {
-  buyStock,
+  buyIngredient,
+  canPrepareMenu,
   changeStaff,
   createInitialState,
   estimateCustomerDemand,
+  getMenuCost,
+  INGREDIENTS,
   runBusinessDay,
   setMenuPrice,
   type BusinessState,
   type DailyReport,
+  type IngredientId,
 } from "./simulation";
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -29,50 +33,39 @@ app.innerHTML = `
   <main class="layout">
     <section class="main-column">
       <div class="intro-row">
-        <div><p class="eyebrow">YOUR FIRST BUSINESS</p><h1>작은 식당에서 시작하기</h1><p class="muted">매일의 선택이 가게의 다음 달을 결정한다.</p></div>
+        <div><p class="eyebrow">YOUR FIRST BUSINESS</p><h1>작은 식당에서 시작하기</h1><p class="muted">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
         <span class="status-pill" id="businessStatus">영업 준비</span>
       </div>
       <section class="scene-card">
         <div class="scene-heading"><div><p class="eyebrow">STORE VIEW</p><h2>에버월드 식당</h2></div><span class="scene-caption">나의 첫 번째 매장</span></div>
         <div id="storeScene" class="store-scene" aria-label="식당 내부 3D 장면"></div>
-        <div class="scene-foot"><span>좌석과 주방 설비는 이후 확장할 수 있어.</span><span>DAY <b id="sceneDay">1</b></span></div>
+        <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>DAY <b id="sceneDay">1</b></span></div>
       </section>
       <section class="report-card">
         <div class="section-heading"><div><p class="eyebrow">DAILY REPORT</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
-        <div id="reportList" class="report-list"><p class="empty-state">아직 영업 기록이 없어. 첫 영업을 시작해 봐.</p></div>
+        <div id="reportList" class="report-list"><p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p></div>
       </section>
     </section>
     <aside class="management-column">
       <section class="panel">
-        <div class="section-heading"><div><p class="eyebrow">MANAGEMENT</p><h2>매장 운영</h2></div><span class="live-dot">운영 중</span></div>
-        <div class="control-block">
-          <div class="control-label"><span>메뉴 평균 가격</span><strong id="priceValue">-</strong></div>
-          <div class="button-pair"><button id="priceDown" aria-label="가격 낮추기">−</button><button id="priceUp" aria-label="가격 높이기">+</button></div>
-          <p class="hint">가격이 높으면 한 명당 매출은 늘지만 손님이 줄 수 있어.</p>
-        </div>
+        <div class="section-heading"><div><p class="eyebrow">MENU MANAGEMENT</p><h2>메뉴 관리</h2></div><span class="live-dot">3개 메뉴</span></div>
+        <div id="menuList" class="menu-list"></div>
+        <div class="section-heading ingredient-heading"><div><p class="eyebrow">KITCHEN STOCK</p><h2>식재료 관리</h2></div></div>
+        <div id="ingredientList" class="ingredient-list"></div>
         <div class="control-block">
           <div class="control-label"><span>직원 수</span><strong id="staffValue">-</strong></div>
           <div class="button-pair"><button id="staffDown" aria-label="직원 줄이기">−</button><button id="staffUp" aria-label="직원 늘리기">+</button></div>
-          <p class="hint">직원 한 명은 하루 최대 30명의 손님을 응대할 수 있어. 신규 채용에는 비용이 들어.</p>
-        </div>
-        <div class="control-block">
-          <div class="control-label"><span>식재료 재고</span><strong id="inventoryValue">-</strong></div>
-          <button id="buyStock" class="secondary-button">식재료 40인분 구매</button>
-          <p class="hint">식재료가 부족하면 손님을 모두 받을 수 없어.</p>
+          <p class="hint">직원 한 명은 하루 최대 30명의 손님을 응대해. 신규 채용에는 비용이 들어.</p>
         </div>
         <button id="openBusiness" class="primary-button">하루 영업 시작</button>
-        <p class="hint bottom-hint">영업하면 매출뿐 아니라 재료비, 임금, 임대료, 공과금과 세금이 계산돼.</p>
+        <p class="hint bottom-hint">메뉴 가격은 손님 수와 메뉴별 판매 비중에 영향을 줘. 재료가 모자란 메뉴는 판매되지 않아.</p>
       </section>
       <section class="panel market-panel">
         <div class="section-heading"><div><p class="eyebrow">LOCAL MARKET</p><h2>주변 상권</h2></div></div>
         <div class="market-row"><span>경쟁 식당 평균 가격</span><strong id="competitorValue">-</strong></div>
         <div class="market-row"><span>지역 경기 지수</span><strong id="economyValue">-</strong></div>
-        <div class="market-row"><span>오늘 예상 수요</span><strong id="demandValue">-</strong></div>
-        <p class="hint">경기와 경쟁 업체 가격은 날짜에 따라 조금씩 변해. 예상 수요는 실제 방문객 수와 다를 수 있어.</p>
-      </section>
-      <section class="panel">
-        <div class="section-heading"><div><p class="eyebrow">BUSINESS BASICS</p><h2>손익 구조</h2></div></div>
-        <p class="hint">매출에서 재료비·직원 임금·임대료·공과금·세금을 빼면 실제 이익이 남아. 매출이 커도 비용을 관리하지 못하면 적자가 날 수 있어.</p>
+        <div class="market-row"><span>오늘 예상 손님</span><strong id="demandValue">-</strong></div>
+        <p class="hint">경기와 경쟁 업체 가격은 날짜에 따라 조금씩 변해.</p>
       </section>
     </aside>
   </main>
@@ -89,12 +82,55 @@ function money(value: number): string {
   return `${Math.round(value * 1_000).toLocaleString("ko-KR")}원`;
 }
 
+function renderMenus(): string {
+  return state.menus.map((menu) => {
+    const available = canPrepareMenu(state, menu);
+    const cost = getMenuCost(menu);
+    return `
+      <article class="menu-item ${available ? "" : "unavailable"}">
+        <div class="menu-info">
+          <strong>${menu.name}</strong>
+          <small>${menu.description}</small>
+          <small>재료 원가 ${money(cost)} · 예상 마진 ${money(menu.price - cost)}</small>
+          ${available ? "" : '<span class="stock-warning">재료 부족으로 판매 불가</span>'}
+        </div>
+        <div class="menu-price">
+          <strong>${money(menu.price)}</strong>
+          <div class="button-pair compact">
+            <button data-menu-price="${menu.id}" data-delta="-0.5" aria-label="${menu.name} 가격 낮추기">−</button>
+            <button data-menu-price="${menu.id}" data-delta="0.5" aria-label="${menu.name} 가격 높이기">+</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function renderIngredients(): string {
+  return INGREDIENTS.map((definition) => {
+    const stock = state.ingredients.find((item) => item.id === definition.id)?.quantity ?? 0;
+    const percentage = Math.min(100, (stock / definition.capacity) * 100);
+    return `
+      <article class="ingredient-item">
+        <div class="ingredient-top"><strong>${definition.name}</strong><span>${stock} / ${definition.capacity} ${definition.unit}</span></div>
+        <div class="stock-track"><span style="width:${percentage}%"></span></div>
+        <div class="ingredient-bottom">
+          <small>구매 단가 ${money(definition.unitCost)}</small>
+          <button data-buy-ingredient="${definition.id}" class="buy-button">+${20} 구매</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
 function renderReport(report: DailyReport): string {
   const sign = report.netProfit >= 0 ? "+" : "";
   const resultClass = report.netProfit >= 0 ? "positive" : "negative";
+  const sales = report.menuSales.filter((sale) => sale.sold > 0)
+    .map((sale) => `${sale.menuName} ${sale.sold}개`).join(" · ") || "판매 없음";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small></div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small></div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -105,19 +141,18 @@ function render(): void {
   $("#reputationValue").textContent = `${Math.round(state.reputation)} / 100`;
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
-  $("#priceValue").textContent = `${money(state.menuPrice)} / 인`;
   $("#staffValue").textContent = `${state.staff}명`;
-  $("#inventoryValue").textContent = `${Math.floor(state.inventory)}인분`;
   $("#competitorValue").textContent = `${money(state.competitorPrice)} / 인`;
   $("#economyValue").textContent = `${Math.round(state.economyIndex * 100)}%`;
   $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}명`;
+  $("#menuList").innerHTML = renderMenus();
+  $("#ingredientList").innerHTML = renderIngredients();
   $("#reportList").innerHTML = state.history.length
     ? state.history.slice(0, 7).map(renderReport).join("")
-    : '<p class="empty-state">아직 영업 기록이 없어. 첫 영업을 시작해 봐.</p>';
+    : '<p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p>';
   $("#businessStatus").textContent = state.cash > 0 ? "영업 준비" : "자금 위험";
   $("#staffDown").toggleAttribute("disabled", state.staff <= 1);
   $("#staffUp").toggleAttribute("disabled", state.staff >= 8);
-  $("#buyStock").toggleAttribute("disabled", state.inventory >= 250 || state.cash < 4.1);
 }
 
 function createStoreScene(mount: HTMLElement): () => void {
@@ -126,7 +161,6 @@ function createStoreScene(mount: HTMLElement): () => void {
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
   camera.position.set(7, 6, 9);
   camera.lookAt(0, 0.8, 0);
-
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -200,14 +234,33 @@ function showMessage(message: string): void {
   }, 1_400);
 }
 
-$("#priceDown").addEventListener("click", () => {
-  state = setMenuPrice(state, state.menuPrice - 0.5);
+$("#menuList").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-menu-price]");
+  if (!button) return;
+  const menuId = button.dataset.menuPrice;
+  const delta = Number(button.dataset.delta);
+  if (!menuId || !Number.isFinite(delta)) return;
+  const menu = state.menus.find((item) => item.id === menuId);
+  if (!menu) return;
+  state = setMenuPrice(state, menuId, menu.price + delta);
   render();
 });
-$("#priceUp").addEventListener("click", () => {
-  state = setMenuPrice(state, state.menuPrice + 0.5);
+
+$("#ingredientList").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-buy-ingredient]");
+  if (!button) return;
+  const ingredientId = button.dataset.buyIngredient as IngredientId | undefined;
+  if (!ingredientId) return;
+  const result = buyIngredient(state, ingredientId);
+  state = result.state;
+  showMessage(result.purchased ? `${result.purchased}인분 구매 완료` : "구매할 수 없어.");
   render();
 });
+
 $("#staffDown").addEventListener("click", () => {
   state = changeStaff(state, -1);
   render();
@@ -218,12 +271,6 @@ $("#staffUp").addEventListener("click", () => {
   if (state.staff === previousStaff) showMessage("채용 비용이 부족해.");
   render();
 });
-$("#buyStock").addEventListener("click", () => {
-  const result = buyStock(state);
-  state = result.state;
-  showMessage(result.purchased ? `${result.purchased}인분 구매 완료` : "구매할 수 없어.");
-  render();
-});
 $("#openBusiness").addEventListener("click", () => {
   state = runBusinessDay(state);
   render();
@@ -232,7 +279,4 @@ $("#openBusiness").addEventListener("click", () => {
 sceneCleanup = createStoreScene($("#storeScene"));
 window.addEventListener("beforeunload", () => sceneCleanup?.(), { once: true });
 render();
-
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => sceneCleanup?.());
-}
+if (import.meta.hot) import.meta.hot.dispose(() => sceneCleanup?.());
