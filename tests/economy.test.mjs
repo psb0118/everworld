@@ -45,8 +45,10 @@ test('wood reserve protects self-deficient settlements while allowing forest reg
   const strong = { pop: 10, structureCount: 4, wood: 30, woodPotential: 1, stonePotential: 0.3 };
   const residents = [
     { community: weak, job: '채집가' },
+    ...Array.from({ length: 9 }, () => ({ community: weak, job: '농부' })),
     { community: strong, job: '채집가' },
-    { community: strong, job: '채집가' }
+    { community: strong, job: '채집가' },
+    ...Array.from({ length: 8 }, () => ({ community: strong, job: '농부' }))
   ];
   const market = buildFunction('resourceMarketState', ['residents'], [residents]);
   assert.equal(market(weak, 'wood').surplus, 0);
