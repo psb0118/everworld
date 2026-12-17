@@ -149,6 +149,21 @@ export interface CustomerReview {
   comment: string;
 }
 
+export interface BranchResult {
+  branchId: string;
+  branchName: string;
+  districtId: DistrictId;
+  districtName: string;
+  customersServed: number;
+  revenue: number;
+  ingredientCost: number;
+  wages: number;
+  rent: number;
+  utilities: number;
+  tax: number;
+  netProfit: number;
+}
+
 export interface DailyReport {
   day: number;
   customersWanted: number;
@@ -182,12 +197,15 @@ export interface DailyReport {
   deliveredOrders: DeliveryRecord[];
   autoOrders: AutoOrderRecord[];
   menuSales: MenuSale[];
+  branchResults: BranchResult[];
 }
 
 export interface BusinessState {
   businessName: string;
   day: number;
   cash: number;
+  totalRevenue: number;
+  totalNetProfit: number;
   reputation: number;
   brandReviewCount: number;
   brandRatingTotal: number;
@@ -211,6 +229,7 @@ export interface BusinessState {
   emergencyMenuAdjust: boolean;
   menus: MenuItem[];
   history: DailyReport[];
+  secondBranch: BusinessState | null;
 }
 
 export interface PurchaseResult {
@@ -316,6 +335,11 @@ export const MANAGER_POLICY = {
   hiringCost: 600,
   dailyWage: 200,
   autoCleanThreshold: 65,
+} as const;
+
+export const SECOND_STORE_POLICY = {
+  name: "에버월드 2호점",
+  openingCost: 4_000,
 } as const;
 
 export const COOKING = {
@@ -589,6 +613,8 @@ export function createInitialState(): BusinessState {
     businessName: "에버월드 식당",
     day: 1,
     cash: ECONOMY.startingCash,
+    totalRevenue: 0,
+    totalNetProfit: 0,
     reputation: 50,
     brandReviewCount: 0,
     brandRatingTotal: 0,
@@ -622,6 +648,7 @@ export function createInitialState(): BusinessState {
     })),
     menus: STARTING_MENUS.map((menu) => ({ ...menu, recipe: menu.recipe.map((part) => ({ ...part })) })),
     history: [],
+    secondBranch: null,
   };
 }
 
@@ -1140,6 +1167,57 @@ export function setAutoManage(
   return { state: { ...state, autoManage: enabled }, updated: true };
 }
 
+function createSecondBranchState(state: BusinessState, district: DistrictDefinition): BusinessState {
+  const base = createInitialState();
+  const startDay = Math.max(1, state.day);
+  const ingredientBatches = base.ingredientBatches.map((batch) => {
+    const definition = getIngredientDefinition(batch.ingredientId);
+    return {
+      ...batch,
+      id: `branch-${batch.id}`,
+      purchasedOn: startDay,
+      expiresOn: startDay + definition.shelfLifeDays - 1,
+    };
+  });
+  return {
+    ...base,
+    businessName: SECOND_STORE_POLICY.name,
+    day: startDay,
+    cash: 0,
+    districtId: district.id,
+    competitorPrice: calculateCompetitorPrice(startDay, district),
+    ingredientBatches,
+    ingredients: summarizeBatches(ingredientBatches),
+    autoOrderRules: base.autoOrderRules.map((rule) => ({ ...rule, enabled: true })),
+    discountExpiring: true,
+    emergencyMenuAdjust: true,
+    history: [],
+    totalRevenue: 0,
+    totalNetProfit: 0,
+    secondBranch: null,
+  };
+}
+
+export function openSecondBranch(
+  state: BusinessState,
+  districtId: DistrictId = STARTING_DISTRICT_ID,
+): { state: BusinessState; opened: boolean; reason?: string } {
+  if (state.secondBranch) return { state, opened: false, reason: "이미 두 번째 매장이 있습니다." };
+  const district = DISTRICTS.find((item) => item.id === districtId);
+  if (!district) return { state, opened: false, reason: "알 수 없는 상권입니다." };
+  if (state.cash < SECOND_STORE_POLICY.openingCost) {
+    return { state, opened: false, reason: "두 번째 매장 개설 비용이 부족합니다." };
+  }
+  return {
+    state: {
+      ...state,
+      cash: state.cash - SECOND_STORE_POLICY.openingCost,
+      secondBranch: createSecondBranchState(state, district),
+    },
+    opened: true,
+  };
+}
+
 export function buyIngredient(
   state: BusinessState,
   ingredientId: IngredientId,
@@ -1341,7 +1419,7 @@ function allocateDemand(state: BusinessState, totalDemand: number): Map<string, 
   return allocations;
 }
 
-export function runBusinessDay(state: BusinessState): BusinessState {
+function runSingleBusinessDay(state: BusinessState): BusinessState {
   const expiredBatches = state.ingredientBatches.filter(
     (batch) => batch.quantity > 0 && batch.expiresOn < state.day,
   );
@@ -1609,12 +1687,15 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     deliveredOrders,
     autoOrders,
     menuSales,
+    branchResults: [],
   };
 
   return {
     ...state,
     day,
     cash: workingState.cash + cashFlow,
+    totalRevenue: state.totalRevenue + revenue,
+    totalNetProfit: state.totalNetProfit + netProfit,
     reputation: reputationAfter,
     brandReviewCount,
     brandRatingTotal,
@@ -1627,5 +1708,47 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     economyIndex,
     employees,
     history: [report, ...state.history].slice(0, 14),
+  };
+}
+
+export function runBusinessDay(state: BusinessState): BusinessState {
+  if (!state.secondBranch) return runSingleBusinessDay(state);
+  const mainNext = runSingleBusinessDay({ ...state, secondBranch: null });
+  const branchInput: BusinessState = {
+    ...state.secondBranch,
+    cash: mainNext.cash,
+    secondBranch: null,
+  };
+  const branchNext = runSingleBusinessDay(branchInput);
+  const mainReport = mainNext.history[0];
+  const branchReport = branchNext.history[0];
+  const storedBranch: BusinessState = { ...branchNext, cash: 0 };
+  if (!mainReport || !branchReport) {
+    return { ...mainNext, cash: branchNext.cash, secondBranch: storedBranch };
+  }
+  const branchResult: BranchResult = {
+    branchId: "second-branch",
+    branchName: branchNext.businessName,
+    districtId: branchNext.districtId,
+    districtName: getDistrict(branchNext).name,
+    customersServed: branchReport.customersServed,
+    revenue: branchReport.revenue,
+    ingredientCost: branchReport.ingredientCost,
+    wages: branchReport.wages,
+    rent: branchReport.rent,
+    utilities: branchReport.utilities,
+    tax: branchReport.tax,
+    netProfit: branchReport.netProfit,
+  };
+  const combinedReport: DailyReport = {
+    ...mainReport,
+    cashAfter: branchNext.cash,
+    branchResults: [branchResult],
+  };
+  return {
+    ...mainNext,
+    cash: branchNext.cash,
+    secondBranch: storedBranch,
+    history: [combinedReport, ...mainNext.history.slice(1)],
   };
 }

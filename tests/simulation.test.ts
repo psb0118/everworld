@@ -41,11 +41,13 @@ import {
   MANAGER_POLICY,
   MENU_DEVELOPMENT,
   moveDistrict,
+  openSecondBranch,
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
   SEAT_POLICY,
   SEAT_UPGRADES,
+  SECOND_STORE_POLICY,
   setAutoManage,
   setAutoOrderRule,
   setEmployeeWage,
@@ -1316,5 +1318,97 @@ describe("manager hiring and automatic store operation", () => {
     const manualAdjust = runBusinessDay({ ...limitedPork, autoManage: false }).history[0];
     expect(manualAdjust.adjustedSales).toBe(0);
     expect(manualAdjust.managerActions).not.toContain("긴급 메뉴 조정");
+  });
+});
+
+describe("second store and branch profit and loss", () => {
+  it("opens a second store in a chosen district with an opening cost", () => {
+    const initial = createInitialState();
+    expect(initial.secondBranch).toBeNull();
+    expect(initial.totalRevenue).toBe(0);
+    expect(initial.totalNetProfit).toBe(0);
+    const opened = openSecondBranch(initial, "university");
+    expect(opened.opened).toBe(true);
+    expect(opened.state.cash).toBe(initial.cash - SECOND_STORE_POLICY.openingCost);
+    const branch = opened.state.secondBranch;
+    expect(branch).not.toBeNull();
+    expect(branch?.businessName).toBe(SECOND_STORE_POLICY.name);
+    expect(branch?.districtId).toBe("university");
+    expect(branch?.day).toBe(initial.day);
+    expect(branch?.cash).toBe(0);
+    expect(branch?.autoOrderRules.every((rule) => rule.enabled)).toBe(true);
+    expect(branch?.discountExpiring).toBe(true);
+    expect(branch?.emergencyMenuAdjust).toBe(true);
+    expect(branch?.ingredientBatches.every((batch) => batch.expiresOn >= initial.day)).toBe(true);
+    expect(openSecondBranch(opened.state, "station").reason).toContain("이미");
+    expect(openSecondBranch(initial, "moon" as DistrictId).reason).toContain("알 수 없는");
+    expect(openSecondBranch({ ...initial, cash: 10 }, "station").reason).toContain("비용");
+    const later = openSecondBranch({ ...initial, day: 5 }, "station").state.secondBranch;
+    expect(later?.day).toBe(5);
+    expect(later?.ingredientBatches.every((batch) => batch.expiresOn >= 5)).toBe(true);
+  });
+
+  it("runs both stores each day and records per-branch profit and loss", () => {
+    const initial = createInitialState();
+    const opened = openSecondBranch(initial, "station").state;
+    const next = runBusinessDay(opened);
+    const mainReport = next.history[0];
+    const branch = next.secondBranch;
+    expect(branch).not.toBeNull();
+    if (!branch) throw new Error("missing second branch");
+    const branchReport = branch.history[0];
+    expect(mainReport.branchResults).toHaveLength(1);
+    const result = mainReport.branchResults[0];
+    expect(result.branchName).toBe(SECOND_STORE_POLICY.name);
+    expect(result.districtId).toBe("station");
+    expect(result.districtName).toBe(getDistrict(initial).name);
+    expect(result.customersServed).toBe(branchReport.customersServed);
+    expect(result.revenue).toBe(branchReport.revenue);
+    expect(result.rent).toBe(180);
+    expect(result.wages).toBe(230);
+    expect(result.netProfit).toBe(branchReport.netProfit);
+    expect(branchReport.netProfit).toBe(
+      branchReport.revenue -
+        branchReport.ingredientCost -
+        branchReport.expiredCost -
+        branchReport.wages -
+        branchReport.rent -
+        branchReport.utilities -
+        branchReport.tax,
+    );
+    expect(next.day).toBe(2);
+    expect(branch.day).toBe(2);
+    expect(next.totalNetProfit).toBe(mainReport.netProfit);
+    expect(next.totalRevenue).toBe(mainReport.revenue);
+    expect(branch.totalNetProfit).toBe(branchReport.netProfit);
+    expect(branch.totalRevenue).toBe(branchReport.revenue);
+    expect(branch.cash).toBe(0);
+    expect(mainReport.cashAfter).toBe(next.cash);
+    expect(branchReport.cashAfter).toBe(next.cash);
+
+    const dayTwo = runBusinessDay(next);
+    const branchTwo = dayTwo.secondBranch;
+    if (!branchTwo) throw new Error("missing second branch");
+    const mainReportTwo = dayTwo.history[0];
+    const branchReportTwo = branchTwo.history[0];
+    expect(dayTwo.totalNetProfit).toBeCloseTo(next.totalNetProfit + mainReportTwo.netProfit, 5);
+    expect(branchTwo.totalNetProfit).toBeCloseTo(branch.totalNetProfit + branchReportTwo.netProfit, 5);
+    expect(mainReportTwo.branchResults[0].netProfit).toBe(branchReportTwo.netProfit);
+    expect(dayTwo.cash).toBe(branchReportTwo.cashAfter);
+  });
+
+  it("uses the chosen branch district for rent and district details", () => {
+    const initial = createInitialState();
+    const opened = openSecondBranch(initial, "downtown").state;
+    const next = runBusinessDay(opened);
+    const branch = next.secondBranch;
+    if (!branch) throw new Error("missing second branch");
+    const branchReport = branch.history[0];
+    const result = next.history[0].branchResults[0];
+    expect(branchReport.rent).toBe(330);
+    expect(result.rent).toBe(330);
+    expect(result.districtId).toBe("downtown");
+    expect(result.districtName).toBe("번화가 중심가");
+    expect(result.netProfit).toBe(branchReport.netProfit);
   });
 });

@@ -39,16 +39,19 @@ import {
   MANAGER_POLICY,
   MENU_DEVELOPMENT,
   moveDistrict,
+  openSecondBranch,
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
   SEAT_UPGRADES,
+  SECOND_STORE_POLICY,
   setAutoManage,
   setAutoOrderRule,
   setEmployeeWage,
   setExpiryResponse,
   setMenuPrice,
   STAFF_POLICY,
+  STARTING_DISTRICT_ID,
   STORE_GRADES,
   SUPPLIERS,
   trainEmployee,
@@ -99,6 +102,10 @@ app.innerHTML = `
         <div class="grade-progress"><span id="gradeProgressBar"></span></div>
         <p id="gradeNextText" class="hint">-</p>
         <div id="gradeList" class="grade-list"></div>
+      </section>
+      <section class="panel branch-panel">
+        <div class="section-heading"><div><p class="eyebrow">SECOND STORE</p><h2>두 번째 매장과 지점별 손익</h2></div><span class="grade-badge" id="branchBadge">-</span></div>
+        <div id="branchPanel"></div>
       </section>
       <section class="report-card">
         <div class="section-heading"><div><p class="eyebrow">DAILY REPORT</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
@@ -193,6 +200,10 @@ const $ = <T extends HTMLElement>(selector: string): T => {
 
 function money(value: number): string {
   return `${Math.round(value * 1_000).toLocaleString("ko-KR")}원`;
+}
+
+function formatSignedMoney(value: number): string {
+  return `${value >= 0 ? "+" : ""}${money(value)}`;
 }
 
 function escapeHtml(value: string): string {
@@ -327,6 +338,12 @@ function renderReport(report: DailyReport): string {
   const managerLabel = (report.managerActions ?? []).length
     ? `매니저 자동 운영: ${report.managerActions.map(escapeHtml).join(" · ")}`
     : "";
+  const branchLines = (report.branchResults ?? [])
+    .map(
+      (branch) =>
+        `<small class="branch-result">${escapeHtml(branch.branchName)} (${escapeHtml(branch.districtName)}) 손익 ${formatSignedMoney(branch.netProfit)} · 매출 ${money(branch.revenue)} · 손님 ${branch.customersServed}명</small>`,
+    )
+    .join("");
   const reviewLines = report.reviews
     .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
     .join("");
@@ -346,9 +363,54 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
+  `;
+}
+
+function renderBranchPanel(): string {
+  const branch = state.secondBranch;
+  if (!branch) {
+    return `
+      <div class="branch-opening">
+        <p class="hint">두 번째 매장을 열면 다른 상권에서 독립된 재고·직원·시설로 함께 영업해. 개설비는 ${money(SECOND_STORE_POLICY.openingCost)}이야. 자동 발주와 임박 할인, 긴급 메뉴 조정이 기본으로 켜져 있어.</p>
+        <div class="branch-open-row">
+          <select id="branchDistrict" aria-label="2호점 상권">
+            ${DISTRICTS.map((district) => `<option value="${district.id}" ${district.id === STARTING_DISTRICT_ID ? "selected" : ""}>${escapeHtml(district.name)} (임대 ${money(district.dailyRent)})</option>`).join("")}
+          </select>
+          <button class="buy-button" data-open-branch>2호점 개설 · ${money(SECOND_STORE_POLICY.openingCost)}</button>
+        </div>
+      </div>
+    `;
+  }
+  const district = getDistrict(branch);
+  const latest = branch.history[0];
+  const mainLatest = state.history[0];
+  const mainClass = mainLatest ? (mainLatest.netProfit >= 0 ? "positive" : "negative") : "";
+  const branchClass = latest ? (latest.netProfit >= 0 ? "positive" : "negative") : "";
+  const plRow = (label: string, value: string, total = false): string =>
+    `<div class="branch-pl-row${total ? " total" : ""}"><span>${label}</span><strong>${value}</strong></div>`;
+  const detail = latest
+    ? [
+        plRow("매출", money(latest.revenue)),
+        plRow("재료비", money(latest.ingredientCost)),
+        plRow("인건비", money(latest.wages)),
+        plRow("임대료", money(latest.rent)),
+        plRow("공과금", money(latest.utilities)),
+        plRow("세금", money(latest.tax)),
+        plRow("영업 순이익", formatSignedMoney(latest.netProfit), true),
+      ].join("")
+    : '<p class="empty-state">아직 2호점 영업 기록이 없어.</p>';
+  return `
+    <div class="branch-summary">
+      <div><small>본점 최근 순이익</small><strong class="${mainClass}">${mainLatest ? formatSignedMoney(mainLatest.netProfit) : "-"}</strong><small>누적 ${formatSignedMoney(state.totalNetProfit)}</small></div>
+      <div><small>2호점 최근 순이익</small><strong class="${branchClass}">${latest ? formatSignedMoney(latest.netProfit) : "-"}</strong><small>누적 ${formatSignedMoney(branch.totalNetProfit)}</small></div>
+    </div>
+    <div class="branch-detail">
+      <div class="branch-top"><strong>${escapeHtml(branch.businessName)} · ${escapeHtml(district.name)}</strong><span>${latest ? `최근 ${latest.day}일차 영업` : "영업 전"} · 누적 매출 ${money(branch.totalRevenue)}</span></div>
+      ${detail}
+    </div>
   `;
 }
 
@@ -473,6 +535,10 @@ function render(): void {
   const progress = rangeEnd > rangeStart ? ((state.reputation - rangeStart) / (rangeEnd - rangeStart)) * 100 : 100;
   $("#gradeProgressBar").style.width = `${Math.max(0, Math.min(100, progress))}%`;
   $("#gradeList").innerHTML = renderGrades();
+  $("#branchBadge").textContent = state.secondBranch
+    ? `${getDistrict(state.secondBranch).name} · 영업 중`
+    : "미개설";
+  $("#branchPanel").innerHTML = renderBranchPanel();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
   const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
@@ -773,6 +839,18 @@ $("#districtList").addEventListener("click", (event) => {
   const result = moveDistrict(state, districtId);
   state = result.state;
   if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어.");
+  render();
+});
+
+$("#branchPanel").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (!target.closest("[data-open-branch]")) return;
+  const select = document.querySelector<HTMLSelectElement>("#branchDistrict");
+  const districtId = (select?.value ?? STARTING_DISTRICT_ID) as DistrictId;
+  const result = openSecondBranch(state, districtId);
+  state = result.state;
+  if (!result.opened) showMessage(result.reason ?? "2호점을 개설할 수 없어.");
   render();
 });
 
