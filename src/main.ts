@@ -8,6 +8,8 @@ import {
   estimateCustomerDemand,
   getMenuCost,
   INGREDIENTS,
+  placeSupplierOrder,
+  SUPPLIERS,
   runBusinessDay,
   setMenuPrice,
   type BusinessState,
@@ -52,6 +54,8 @@ app.innerHTML = `
         <div id="menuList" class="menu-list"></div>
         <div class="section-heading ingredient-heading"><div><p class="eyebrow">KITCHEN STOCK</p><h2>식재료 관리</h2></div></div>
         <div id="ingredientList" class="ingredient-list"></div>
+        <div class="section-heading supplier-heading"><div><p class="eyebrow">SUPPLY CHAIN</p><h2>공급업체 주문</h2></div></div>
+        <div id="supplierOrderList" class="supplier-order-list"></div>
         <div class="control-block">
           <div class="control-label"><span>직원 수</span><strong id="staffValue">-</strong></div>
           <div class="button-pair"><button id="staffDown" aria-label="직원 줄이기">−</button><button id="staffUp" aria-label="직원 늘리기">+</button></div>
@@ -120,13 +124,28 @@ function renderIngredients(): string {
         <div class="stock-track"><span style="width:${percentage}%"></span></div>
         <div class="ingredient-bottom">
           <small>구매 단가 ${money(definition.unitCost)} · ${expiryLabel}</small>
-          <button data-buy-ingredient="${definition.id}" class="buy-button">+${20} 구매</button>
+          <button data-buy-ingredient="${definition.id}" class="buy-button">즉시 구매</button>
+          <button data-order-ingredient="${definition.id}" class="buy-button">납품 주문</button>
         </div>
       </article>
     `;
   }).join("");
 }
 
+function renderSupplierOrders(): string {
+  const pending = state.supplierOrders.filter((order) => order.status === "pending");
+  if (!pending.length) return '<p class="empty-state">예약된 납품이 없어.</p>';
+  return pending.map((order) => {
+    const supplier = SUPPLIERS.find((item) => item.id === order.supplierId);
+    const ingredient = INGREDIENTS.find((item) => item.id === order.ingredientId);
+    return '<article class="supplier-order-row"><div><strong>' +
+      (supplier?.name ?? "공급업체") + " · " + (ingredient?.name ?? order.ingredientId) +
+      '</strong><small>' + order.quantity + (ingredient?.unit ?? "개") +
+      " · 주문 " + order.orderedOn + "일차</small></div><div class="report-result"><strong>" +
+      order.arrivesOn + "일차 도착</strong><small>" + money(order.totalCost) +
+      " 결제 완료</small></div></article>";
+  }).join("");
+}
 function renderReport(report: DailyReport): string {
   const sign = report.netProfit >= 0 ? "+" : "";
   const resultClass = report.netProfit >= 0 ? "positive" : "negative";
@@ -135,10 +154,12 @@ function renderReport(report: DailyReport): string {
   const expiredCount = report.expiredIngredients.reduce((sum, item) => sum + item.quantity, 0);
   const wasteLabel = expiredCount > 0
     ? `폐기 ${expiredCount}인분 · 손실 ${money(report.expiredCost)}`
-    : "폐기 없음";
+    : "폐기 없음";  const deliveryLabel = report.deliveredOrders.length
+    ? report.deliveredOrders.map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품").join(" · ")
+    : "오늘 도착한 납품 없음";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small></div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${deliveryLabel}</small></div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -155,6 +176,7 @@ function render(): void {
   $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}명`;
   $("#menuList").innerHTML = renderMenus();
   $("#ingredientList").innerHTML = renderIngredients();
+  $("#supplierOrderList").innerHTML = renderSupplierOrders();
   $("#reportList").innerHTML = state.history.length
     ? state.history.slice(0, 7).map(renderReport).join("")
     : '<p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p>';
@@ -269,6 +291,23 @@ $("#ingredientList").addEventListener("click", (event) => {
   render();
 });
 
+$("#ingredientList").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-order-ingredient]");
+  if (!button) return;
+  const ingredientId = button.dataset.orderIngredient as IngredientId | undefined;
+  if (!ingredientId) return;
+  const result = placeSupplierOrder(state, ingredientId, 20);
+  state = result.state;
+  if (result.order) {
+    const supplier = SUPPLIERS.find((item) => item.id === result.order!.supplierId);
+    showMessage((supplier?.name ?? "공급업체") + " 주문 완료 · " + result.order.arrivesOn + "일차 도착");
+  } else {
+    showMessage(result.reason ?? "주문할 수 없어.");
+  }
+  render();
+});
 $("#staffDown").addEventListener("click", () => {
   state = changeStaff(state, -1);
   render();
