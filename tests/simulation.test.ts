@@ -166,13 +166,16 @@ describe("restaurant menu and ingredient simulation", () => {
     const second = placeSupplierOrder(first.state, "pork", 20);
     expect(second.order).toBeNull();
     expect(second.reason).toContain("창고 공간");
+    const manualPurchase = buyIngredient(first.state, "pork", 20);
+    expect(manualPurchase.purchased).toBe(0);
   });
 
   it("delivers supplier orders on their scheduled arrival day", () => {
     const initial = createInitialState();
     const placed = placeSupplierOrder(initial, "rice", 20);
     expect(placed.order?.arrivesOn).toBe(initial.day + 1);
-    const firstDay = runBusinessDay(placed.state);
+    const noMenuState = { ...placed.state, menus: [] };
+    const firstDay = runBusinessDay(noMenuState);
     expect(firstDay.history[0].deliveredOrders).toHaveLength(0);
     const secondDay = runBusinessDay(firstDay);
     expect(secondDay.history[0].deliveredOrders).toEqual([{
