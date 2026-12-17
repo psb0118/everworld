@@ -1,5 +1,25 @@
 export type IngredientId = "rice" | "pork" | "vegetables" | "tofu";
 export type SupplierId = "rice-mill" | "butcher" | "farm" | "tofu-maker";
+export type StaffRole = "service" | "kitchen";
+
+export interface StaffRoleDefinition {
+  id: StaffRole;
+  name: string;
+  baseWage: number;
+  hiringCost: number;
+  capacityPerDay: number;
+  minWage: number;
+  maxWage: number;
+}
+
+export interface Employee {
+  id: string;
+  name: string;
+  role: StaffRole;
+  skill: number;
+  dailyWage: number;
+  satisfaction: number;
+}
 
 export interface IngredientDefinition {
   id: IngredientId;
@@ -143,6 +163,7 @@ export interface BusinessState {
   cash: number;
   reputation: number;
   staff: number;
+  employees: Employee[];
   competitorPrice: number;
   economyIndex: number;
   ingredients: IngredientStock[];
@@ -209,6 +230,26 @@ export const COOKING = {
   maxMinutes: 20,
 } as const;
 
+export const STAFF_ROLES: readonly StaffRoleDefinition[] = [
+  { id: "service", name: "홀", baseWage: 115, hiringCost: 250, capacityPerDay: 30, minWage: 80, maxWage: 200 },
+  { id: "kitchen", name: "주방", baseWage: 130, hiringCost: 300, capacityPerDay: 300, minWage: 90, maxWage: 220 },
+] as const;
+
+export const STAFF_POLICY = {
+  maxStaff: 8,
+  startingSkill: 50,
+  newHireSkill: 40,
+  startingSatisfaction: 70,
+  wageStep: 5,
+  trainingCost: 200,
+  trainingSkillGain: 8,
+  dailySkillGain: 0.4,
+  lowSatisfactionThreshold: 50,
+  lowSatisfactionSkillGain: 0.1,
+  wageSensitivity: 15,
+  maxSatisfactionChangePerDay: 3,
+} as const;
+
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
 export const INGREDIENTS: readonly IngredientDefinition[] = [
   { id: "rice", name: "쌀", unit: "인분", unitCost: 1.2, startingStock: 100, capacity: 200, shelfLifeDays: 30, supplierId: "rice-mill" },
@@ -266,6 +307,8 @@ export const STARTING_MENUS: readonly MenuItem[] = [
   },
 ] as const;
 
+const STAFF_NAMES = ["민지", "도윤", "서연", "지호", "하은", "준우", "수아", "현우"] as const;
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -294,6 +337,12 @@ function calculateDelayDays(reliability: number, supplierIndex: number, day: num
 function getIngredientDefinition(id: IngredientId): IngredientDefinition {
   const definition = INGREDIENTS.find((item) => item.id === id);
   if (!definition) throw new Error(`알 수 없는 식재료: ${id}`);
+  return definition;
+}
+
+export function getStaffRole(role: StaffRole): StaffRoleDefinition {
+  const definition = STAFF_ROLES.find((item) => item.id === role);
+  if (!definition) throw new Error(`알 수 없는 직무: ${role}`);
   return definition;
 }
 
@@ -354,12 +403,22 @@ export function createInitialState(): BusinessState {
     expiresOn: item.shelfLifeDays,
   }));
 
+  const employees: Employee[] = Array.from({ length: ECONOMY.startingStaff }, (_, index) => ({
+    id: `employee-${index + 1}`,
+    name: STAFF_NAMES[index % STAFF_NAMES.length] ?? `직원 ${index + 1}`,
+    role: "service",
+    skill: STAFF_POLICY.startingSkill,
+    dailyWage: getStaffRole("service").baseWage,
+    satisfaction: STAFF_POLICY.startingSatisfaction,
+  }));
+
   return {
     businessName: "에버월드 식당",
     day: 1,
     cash: ECONOMY.startingCash,
     reputation: 50,
     staff: ECONOMY.startingStaff,
+    employees,
     competitorPrice: 14,
     economyIndex: 1,
     ingredients: summarizeBatches(ingredientBatches),
@@ -582,13 +641,146 @@ export function setExpiryResponse(
   return { ...state, discountExpiring, emergencyMenuAdjust };
 }
 
+function getEmployeeProductivity(employee: Employee): number {
+  const skill = clamp(employee.skill, 0, 100);
+  const satisfaction = clamp(employee.satisfaction, 0, 100);
+  return (0.5 + skill / 100) * (0.75 + satisfaction / 280);
+}
+
+export function getFairWage(employee: Pick<Employee, "role" | "skill">): number {
+  const role = getStaffRole(employee.role);
+  return Math.round(role.baseWage * (0.7 + (clamp(employee.skill, 0, 100) / 100) * 0.6) * 10) / 10;
+}
+
+function createEmployee(state: BusinessState, role: StaffRole): Employee {
+  const roleDefinition = getStaffRole(role);
+  const usedNames = new Set(state.employees.map((employee) => employee.name));
+  const name = STAFF_NAMES.find((candidate) => !usedNames.has(candidate)) ?? `직원 ${state.employees.length + 1}`;
+  let sequence = state.employees.length + 1;
+  let id = `employee-${state.day}-${sequence}`;
+  while (state.employees.some((employee) => employee.id === id)) {
+    sequence += 1;
+    id = `employee-${state.day}-${sequence}`;
+  }
+  return {
+    id,
+    name,
+    role,
+    skill: STAFF_POLICY.newHireSkill,
+    dailyWage: roleDefinition.baseWage,
+    satisfaction: STAFF_POLICY.startingSatisfaction,
+  };
+}
+
+function getRoleCapacity(state: BusinessState, role: StaffRole): number {
+  const definition = getStaffRole(role);
+  const total = state.employees
+    .filter((employee) => employee.role === role)
+    .reduce((sum, employee) => sum + definition.capacityPerDay * getEmployeeProductivity(employee), 0);
+  return Math.round(total);
+}
+
+export function getServiceCapacity(state: BusinessState): number {
+  return getRoleCapacity(state, "service");
+}
+
 export function changeStaff(state: BusinessState, delta: number): BusinessState {
   if (!Number.isFinite(delta)) return state;
-  const nextStaff = clamp(state.staff + Math.trunc(delta), 1, 8);
-  const hires = Math.max(0, nextStaff - state.staff);
-  const hiringBill = hires * ECONOMY.hiringCost;
-  if (hiringBill > state.cash) return state;
-  return { ...state, staff: nextStaff, cash: state.cash - hiringBill };
+  const nextStaff = clamp(state.staff + Math.trunc(delta), 1, STAFF_POLICY.maxStaff);
+  if (nextStaff === state.staff) return state;
+  if (nextStaff > state.staff) {
+    const role = getStaffRole("service");
+    const hires = nextStaff - state.staff;
+    const hiringBill = hires * role.hiringCost;
+    if (hiringBill > state.cash) return state;
+    let employees = [...state.employees];
+    let cash = state.cash;
+    for (let i = 0; i < hires; i += 1) {
+      employees = [...employees, createEmployee({ ...state, employees, cash }, "service")];
+      cash -= role.hiringCost;
+    }
+    return { ...state, staff: nextStaff, employees, cash };
+  }
+  const removeCount = state.staff - nextStaff;
+  const employees = [...state.employees];
+  for (let i = 0; i < removeCount; i += 1) {
+    let index = employees.map((employee) => employee.role).lastIndexOf("service");
+    if (index < 0) index = employees.length - 1;
+    if (index >= 0) employees.splice(index, 1);
+  }
+  return { ...state, staff: nextStaff, employees };
+}
+
+export function hireEmployee(
+  state: BusinessState,
+  role: StaffRole,
+): { state: BusinessState; employee: Employee | null; reason?: string } {
+  const roleDefinition = STAFF_ROLES.find((item) => item.id === role);
+  if (!roleDefinition) return { state, employee: null, reason: "알 수 없는 직무입니다." };
+  if (state.employees.length >= STAFF_POLICY.maxStaff) {
+    return { state, employee: null, reason: `직원은 최대 ${STAFF_POLICY.maxStaff}명까지 고용할 수 있습니다.` };
+  }
+  if (state.cash < roleDefinition.hiringCost) {
+    return { state, employee: null, reason: "채용 비용이 부족합니다." };
+  }
+  const employee = createEmployee(state, role);
+  return {
+    state: {
+      ...state,
+      cash: state.cash - roleDefinition.hiringCost,
+      staff: state.employees.length + 1,
+      employees: [...state.employees, employee],
+    },
+    employee,
+  };
+}
+
+export function dismissEmployee(
+  state: BusinessState,
+  employeeId: string,
+): { state: BusinessState; dismissed: boolean; reason?: string } {
+  const employee = state.employees.find((item) => item.id === employeeId);
+  if (!employee) return { state, dismissed: false, reason: "직원을 찾을 수 없습니다." };
+  if (state.employees.length <= 1) {
+    return { state, dismissed: false, reason: "직원은 최소 한 명은 남아야 합니다." };
+  }
+  const employees = state.employees.filter((item) => item.id !== employeeId);
+  return { state: { ...state, employees, staff: employees.length }, dismissed: true };
+}
+
+export function setEmployeeWage(state: BusinessState, employeeId: string, wage: number): BusinessState {
+  const employee = state.employees.find((item) => item.id === employeeId);
+  if (!employee || !Number.isFinite(wage)) return state;
+  const roleDefinition = getStaffRole(employee.role);
+  const dailyWage = clamp(Math.round(wage), roleDefinition.minWage, roleDefinition.maxWage);
+  if (dailyWage === employee.dailyWage) return state;
+  return {
+    ...state,
+    employees: state.employees.map((item) =>
+      item.id === employeeId ? { ...item, dailyWage } : item,
+    ),
+  };
+}
+
+export function trainEmployee(
+  state: BusinessState,
+  employeeId: string,
+): { state: BusinessState; trained: boolean; reason?: string } {
+  const employee = state.employees.find((item) => item.id === employeeId);
+  if (!employee) return { state, trained: false, reason: "직원을 찾을 수 없습니다." };
+  if (employee.skill >= 100) return { state, trained: false, reason: "이미 최고 숙련도입니다." };
+  if (state.cash < STAFF_POLICY.trainingCost) {
+    return { state, trained: false, reason: "교육 비용이 부족합니다." };
+  }
+  const skill = Math.min(100, Math.round((employee.skill + STAFF_POLICY.trainingSkillGain) * 10) / 10);
+  return {
+    state: {
+      ...state,
+      cash: state.cash - STAFF_POLICY.trainingCost,
+      employees: state.employees.map((item) => (item.id === employeeId ? { ...item, skill } : item)),
+    },
+    trained: true,
+  };
 }
 
 export function getKitchenEquipment(state: BusinessState): KitchenEquipment {
@@ -598,7 +790,7 @@ export function getKitchenEquipment(state: BusinessState): KitchenEquipment {
 }
 
 export function getKitchenCapacity(state: BusinessState): number {
-  return getKitchenEquipment(state).capacityMinutes;
+  return getKitchenEquipment(state).capacityMinutes + getRoleCapacity(state, "kitchen");
 }
 
 export function upgradeKitchen(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
@@ -838,7 +1030,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   let remainingCookMinutes = kitchenMinutesCapacity;
   let kitchenMinutesUsed = 0;
   let kitchenLimited = false;
-  let remainingCapacity = state.staff * ECONOMY.customersPerStaff;
+  let remainingCapacity = getServiceCapacity(workingState);
   let revenue = 0;
   let ingredientCost = 0;
   let customersServed = 0;
@@ -895,7 +1087,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     });
   }
 
-  const wages = state.staff * ECONOMY.wagePerStaff;
+  const wages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
   const rent = ECONOMY.dailyRent;
   const utilities = ECONOMY.dailyUtilities;
   // 식재료 구매 시 현금은 이미 차감된다. 따라서 손익에는 사용·폐기 원가를 반영하되,
@@ -932,6 +1124,22 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       priceMultiplier,
       reliability: reliabilityBySupplier.get(supplier.id) ?? supplier.reliability,
     };
+  });
+  const employees: Employee[] = state.employees.map((employee) => {
+    const fairWage = getFairWage(employee);
+    const wageGap = (employee.dailyWage - fairWage) / fairWage;
+    const satisfactionChange = clamp(
+      wageGap * STAFF_POLICY.wageSensitivity,
+      -STAFF_POLICY.maxSatisfactionChangePerDay,
+      STAFF_POLICY.maxSatisfactionChangePerDay,
+    );
+    const satisfaction = clamp(Math.round((employee.satisfaction + satisfactionChange) * 10) / 10, 0, 100);
+    const skillGain =
+      satisfaction >= STAFF_POLICY.lowSatisfactionThreshold
+        ? STAFF_POLICY.dailySkillGain
+        : STAFF_POLICY.lowSatisfactionSkillGain;
+    const skill = clamp(Math.round((employee.skill + skillGain) * 10) / 10, 0, 100);
+    return { ...employee, skill, satisfaction };
   });
   const ingredientBatches = freshBatches.filter((batch) => batch.quantity > 0);
   const ingredients = summarizeBatches(ingredientBatches);
@@ -972,6 +1180,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     suppliers,
     competitorPrice,
     economyIndex,
+    employees,
     history: [report, ...state.history].slice(0, 14),
   };
 }

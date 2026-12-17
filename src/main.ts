@@ -4,15 +4,18 @@ import {
   buyIngredient,
   calculateCookMinutes,
   canPrepareMenu,
-  changeStaff,
   createInitialState,
   developMenu,
+  dismissEmployee,
   ECONOMY,
   estimateCustomerDemand,
   EXPIRY_POLICY,
   getEffectiveMenuPrice,
+  getKitchenCapacity,
   getKitchenEquipment,
   getMenuCost,
+  getStaffRole,
+  hireEmployee,
   INGREDIENTS,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
@@ -21,9 +24,12 @@ import {
   removeMenu,
   runBusinessDay,
   setAutoOrderRule,
+  setEmployeeWage,
   setExpiryResponse,
   setMenuPrice,
+  STAFF_POLICY,
   SUPPLIERS,
+  trainEmployee,
   upgradeKitchen,
   type BusinessState,
   type DailyReport,
@@ -92,9 +98,13 @@ app.innerHTML = `
         <p class="hint supplier-hint">단가는 매일 바뀌고, 신뢰도가 낮을수록 납품이 1~2일 늦어질 수 있어. 늦어지면 신뢰도가 더 내려가.</p>
         <div id="supplierOrderList" class="supplier-order-list"></div>
         <div class="control-block">
-          <div class="control-label"><span>직원 수</span><strong id="staffValue">-</strong></div>
-          <div class="button-pair"><button id="staffDown" aria-label="직원 줄이기">−</button><button id="staffUp" aria-label="직원 늘리기">+</button></div>
-          <p class="hint">직원 한 명은 하루 최대 30명의 손님을 응대해. 신규 채용에는 비용이 들어.</p>
+          <div class="control-label"><span>직원 관리</span><strong id="staffValue">-</strong></div>
+          <div id="staffList" class="staff-list"></div>
+          <div class="hire-row">
+            <button id="hireService" class="buy-button">홀 직원 채용 · ${money(getStaffRole("service").hiringCost)}</button>
+            <button id="hireKitchen" class="buy-button">주방 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}</button>
+          </div>
+          <p class="hint">홀 직원은 손님 응대를, 주방 직원은 조리 시간을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해.</p>
         </div>
         <div class="control-block">
           <div class="control-label"><span>주방 설비</span><strong id="kitchenValue">-</strong></div>
@@ -275,12 +285,45 @@ function renderReport(report: DailyReport): string {
   `;
 }
 
+function renderStaff(): string {
+  return state.employees.map((employee) => {
+    const role = getStaffRole(employee.role);
+    const name = escapeHtml(employee.name);
+    return `
+      <article class="staff-item">
+        <div class="staff-top">
+          <strong>${name}<span class="role-tag role-${employee.role}">${role.name}</span></strong>
+          <small>하루 ${money(employee.dailyWage)}</small>
+        </div>
+        <div class="staff-stats">
+          <small>숙련도 ${employee.skill.toFixed(1)} / 100</small>
+          <small>만족도 ${employee.satisfaction.toFixed(1)} / 100</small>
+        </div>
+        <div class="staff-actions">
+          <span class="staff-wage">
+            <button data-staff-wage="${employee.id}" data-delta="-${STAFF_POLICY.wageStep}" aria-label="${name} 급여 낮추기">−</button>
+            <small>급여 조정</small>
+            <button data-staff-wage="${employee.id}" data-delta="${STAFF_POLICY.wageStep}" aria-label="${name} 급여 높이기">+</button>
+          </span>
+          <button data-train-staff="${employee.id}" class="buy-button" ${employee.skill >= 100 ? "disabled" : ""}>교육 ${money(STAFF_POLICY.trainingCost)}</button>
+          <button data-dismiss-staff="${employee.id}" class="menu-delete">해고</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
 function render(): void {
   $("#cashValue").textContent = money(state.cash);
   $("#reputationValue").textContent = `${Math.round(state.reputation)} / 100`;
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
-  $("#staffValue").textContent = `${state.staff}명`;
+  const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
+  $("#staffValue").textContent = `${state.employees.length}명 · 인건비 ${money(totalWages)}`;
+  $("#staffList").innerHTML = renderStaff();
+  const staffFull = state.employees.length >= STAFF_POLICY.maxStaff;
+  $<HTMLButtonElement>("#hireService").disabled = staffFull;
+  $<HTMLButtonElement>("#hireKitchen").disabled = staffFull;
   $<HTMLInputElement>("#discountExpiring").checked = state.discountExpiring;
   $<HTMLInputElement>("#emergencyMenuAdjust").checked = state.emergencyMenuAdjust;
   $("#competitorValue").textContent = `${money(state.competitorPrice)} / 인`;
@@ -295,12 +338,10 @@ function render(): void {
     ? state.history.slice(0, 7).map(renderReport).join("")
     : '<p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p>';
   $("#businessStatus").textContent = state.cash > 0 ? "영업 준비" : "자금 위험";
-  $("#staffDown").toggleAttribute("disabled", state.staff <= 1);
-  $("#staffUp").toggleAttribute("disabled", state.staff >= 8);
   const kitchen = getKitchenEquipment(state);
   const nextKitchen = KITCHEN_EQUIPMENT.find((item) => item.level === kitchen.level + 1);
   $("#kitchenValue").textContent = kitchen.name;
-  $("#kitchenCapacity").textContent = `하루 조리 ${kitchen.capacityMinutes}분`;
+  $("#kitchenCapacity").textContent = `하루 조리 ${getKitchenCapacity(state)}분 (설비 ${kitchen.capacityMinutes}분)`;
   const kitchenButton = $<HTMLButtonElement>("#upgradeKitchen");
   kitchenButton.textContent = nextKitchen
     ? `${nextKitchen.name} 업그레이드 · ${money(nextKitchen.upgradeCost)}`
@@ -539,14 +580,51 @@ $("#upgradeKitchen").addEventListener("click", () => {
   render();
 });
 
-$("#staffDown").addEventListener("click", () => {
-  state = changeStaff(state, -1);
+$("#staffList").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const wageButton = target.closest<HTMLButtonElement>("[data-staff-wage]");
+  if (wageButton) {
+    const employeeId = wageButton.dataset.staffWage;
+    const delta = Number(wageButton.dataset.delta);
+    const employee = state.employees.find((item) => item.id === employeeId);
+    if (!employeeId || !Number.isFinite(delta) || !employee) return;
+    state = setEmployeeWage(state, employeeId, employee.dailyWage + delta);
+    render();
+    return;
+  }
+  const trainButton = target.closest<HTMLButtonElement>("[data-train-staff]");
+  if (trainButton) {
+    const employeeId = trainButton.dataset.trainStaff;
+    if (!employeeId) return;
+    const result = trainEmployee(state, employeeId);
+    state = result.state;
+    if (!result.trained) showMessage(result.reason ?? "교육할 수 없어.");
+    render();
+    return;
+  }
+  const dismissButton = target.closest<HTMLButtonElement>("[data-dismiss-staff]");
+  if (dismissButton) {
+    const employeeId = dismissButton.dataset.dismissStaff;
+    if (!employeeId) return;
+    const result = dismissEmployee(state, employeeId);
+    state = result.state;
+    if (!result.dismissed) showMessage(result.reason ?? "해고할 수 없어.");
+    render();
+  }
+});
+
+$("#hireService").addEventListener("click", () => {
+  const result = hireEmployee(state, "service");
+  state = result.state;
+  if (!result.employee) showMessage(result.reason ?? "채용할 수 없어.");
   render();
 });
-$("#staffUp").addEventListener("click", () => {
-  const previousStaff = state.staff;
-  state = changeStaff(state, 1);
-  if (state.staff === previousStaff) showMessage("채용 비용이 부족해.");
+
+$("#hireKitchen").addEventListener("click", () => {
+  const result = hireEmployee(state, "kitchen");
+  state = result.state;
+  if (!result.employee) showMessage(result.reason ?? "채용할 수 없어.");
   render();
 });
 $("#openBusiness").addEventListener("click", () => {

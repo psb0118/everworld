@@ -6,12 +6,17 @@ import {
   changeStaff,
   createInitialState,
   developMenu,
+  dismissEmployee,
   ECONOMY,
   estimateCustomerDemand,
   EXPIRY_POLICY,
   getEffectiveMenuPrice,
+  getKitchenCapacity,
   getKitchenEquipment,
   getMenuCost,
+  getServiceCapacity,
+  getStaffRole,
+  hireEmployee,
   INGREDIENTS,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
@@ -20,9 +25,12 @@ import {
   removeMenu,
   runBusinessDay,
   setAutoOrderRule,
+  setEmployeeWage,
   setExpiryResponse,
   setMenuPrice,
+  STAFF_POLICY,
   SUPPLIERS,
+  trainEmployee,
   upgradeKitchen,
   type BusinessState,
 } from "../src/simulation";
@@ -769,5 +777,137 @@ describe("cooking time and kitchen equipment throughput", () => {
     const poor = upgradeKitchen({ ...initial, cash: 10 });
     expect(poor.upgraded).toBe(false);
     expect(poor.reason).toContain("비용");
+  });
+});
+
+describe("staff roles, skill, wage, and satisfaction", () => {
+  it("starts with service staff and neutral productivity", () => {
+    const state = createInitialState();
+    expect(state.employees).toHaveLength(ECONOMY.startingStaff);
+    expect(state.staff).toBe(ECONOMY.startingStaff);
+    expect(state.employees.every((employee) => employee.role === "service")).toBe(true);
+    expect(state.employees.every((employee) => employee.skill === STAFF_POLICY.startingSkill)).toBe(true);
+    expect(state.employees.every((employee) => employee.satisfaction === STAFF_POLICY.startingSatisfaction)).toBe(true);
+    expect(state.employees.every((employee) => employee.dailyWage === getStaffRole("service").baseWage)).toBe(true);
+    expect(getServiceCapacity(state)).toBe(ECONOMY.startingStaff * ECONOMY.customersPerStaff);
+    expect(getKitchenCapacity(state)).toBe(getKitchenEquipment(state).capacityMinutes);
+    const report = runBusinessDay(state).history[0];
+    expect(report.wages).toBe(ECONOMY.startingStaff * getStaffRole("service").baseWage);
+  });
+
+  it("hires staff by role with different cost and capacity", () => {
+    const initial = createInitialState();
+    const kitchenHire = hireEmployee(initial, "kitchen");
+    expect(kitchenHire.employee).not.toBeNull();
+    expect(kitchenHire.employee?.role).toBe("kitchen");
+    expect(kitchenHire.employee?.dailyWage).toBe(getStaffRole("kitchen").baseWage);
+    expect(kitchenHire.employee?.skill).toBe(STAFF_POLICY.newHireSkill);
+    expect(kitchenHire.state.cash).toBe(initial.cash - getStaffRole("kitchen").hiringCost);
+    expect(kitchenHire.state.staff).toBe(3);
+    expect(kitchenHire.state.employees).toHaveLength(3);
+    expect(getServiceCapacity(kitchenHire.state)).toBe(getServiceCapacity(initial));
+    expect(getKitchenCapacity(kitchenHire.state)).toBeGreaterThan(getKitchenCapacity(initial));
+
+    const serviceHire = hireEmployee(initial, "service");
+    expect(serviceHire.employee?.role).toBe("service");
+    expect(serviceHire.state.cash).toBe(initial.cash - getStaffRole("service").hiringCost);
+    expect(getServiceCapacity(serviceHire.state)).toBeGreaterThan(getServiceCapacity(initial));
+
+    const slowMenuBase: BusinessState = {
+      ...initial,
+      menus: [{ ...initial.menus[0], cookMinutes: 20 }],
+      ingredientBatches: initial.ingredientBatches.map((batch) => ({ ...batch, quantity: 100 })),
+      ingredients: initial.ingredients.map((item) => ({ ...item, quantity: 100 })),
+    };
+    const withoutKitchenStaff = runBusinessDay(slowMenuBase).history[0];
+    const withKitchenStaffState = hireEmployee(slowMenuBase, "kitchen").state;
+    const withKitchenStaff = runBusinessDay(withKitchenStaffState).history[0];
+    expect(withoutKitchenStaff.customersServed).toBe(Math.floor(getKitchenCapacity(slowMenuBase) / 20));
+    expect(withKitchenStaff.kitchenMinutesCapacity).toBe(getKitchenCapacity(withKitchenStaffState));
+    expect(withKitchenStaff.customersServed).toBeGreaterThan(withoutKitchenStaff.customersServed);
+
+    const full: BusinessState = {
+      ...initial,
+      employees: [
+        ...initial.employees,
+        ...Array.from({ length: STAFF_POLICY.maxStaff - initial.employees.length }, (_, index) => ({
+          ...initial.employees[0],
+          id: `extra-${index}`,
+          name: `직원 ${index + 3}`,
+        })),
+      ],
+      staff: STAFF_POLICY.maxStaff,
+    };
+    expect(hireEmployee(full, "service").reason).toContain("최대");
+    expect(hireEmployee({ ...initial, cash: 10 }, "service").reason).toContain("비용");
+    expect(hireEmployee(initial, "manager" as unknown as "service").reason).toContain("알 수 없는");
+  });
+
+  it("updates satisfaction and skill daily based on wage", () => {
+    const initial = createInitialState();
+    const first = initial.employees[0];
+    const second = initial.employees[1];
+    const raise = setEmployeeWage(initial, first.id, first.dailyWage + 15);
+    expect(raise.employees[0].dailyWage).toBe(130);
+    const next = runBusinessDay({ ...raise, menus: [] });
+    const report = next.history[0];
+    expect(report.wages).toBe(130 + second.dailyWage);
+    const raised = next.employees.find((employee) => employee.id === first.id)!;
+    const unchanged = next.employees.find((employee) => employee.id === second.id)!;
+    expect(raised.satisfaction).toBeGreaterThan(first.satisfaction);
+    expect(unchanged.satisfaction).toBeCloseTo(second.satisfaction, 5);
+    expect(raised.skill).toBeCloseTo(STAFF_POLICY.startingSkill + STAFF_POLICY.dailySkillGain, 5);
+    expect(unchanged.skill).toBeCloseTo(STAFF_POLICY.startingSkill + STAFF_POLICY.dailySkillGain, 5);
+
+    const lower = runBusinessDay({ ...setEmployeeWage(initial, first.id, first.dailyWage - 25), menus: [] });
+    expect(lower.employees.find((employee) => employee.id === first.id)!.satisfaction).toBeLessThan(first.satisfaction);
+
+    const unhappy = runBusinessDay({
+      ...initial,
+      menus: [],
+      employees: initial.employees.map((employee) =>
+        employee.id === first.id ? { ...employee, satisfaction: 30 } : employee,
+      ),
+    });
+    expect(unhappy.employees.find((employee) => employee.id === first.id)!.skill).toBeCloseTo(
+      STAFF_POLICY.startingSkill + STAFF_POLICY.lowSatisfactionSkillGain,
+      5,
+    );
+
+    expect(setEmployeeWage(initial, first.id, 9999).employees[0].dailyWage).toBe(getStaffRole("service").maxWage);
+    expect(setEmployeeWage(initial, first.id, 1).employees[0].dailyWage).toBe(getStaffRole("service").minWage);
+    expect(setEmployeeWage(initial, first.id, Number.NaN)).toBe(initial);
+  });
+
+  it("trains, dismisses, and protects the last staff member", () => {
+    const initial = createInitialState();
+    const first = initial.employees[0];
+    const trained = trainEmployee(initial, first.id);
+    expect(trained.trained).toBe(true);
+    expect(trained.state.cash).toBe(initial.cash - STAFF_POLICY.trainingCost);
+    expect(trained.state.employees.find((employee) => employee.id === first.id)?.skill).toBe(
+      STAFF_POLICY.startingSkill + STAFF_POLICY.trainingSkillGain,
+    );
+    const maxedState = {
+      ...initial,
+      employees: initial.employees.map((employee) =>
+        employee.id === first.id ? { ...employee, skill: 100 } : employee,
+      ),
+    };
+    const maxed = trainEmployee(maxedState, first.id);
+    expect(maxed.trained).toBe(false);
+    expect(maxed.reason).toContain("최고");
+    expect(trainEmployee({ ...initial, cash: 10 }, first.id).reason).toContain("비용");
+    expect(trainEmployee(initial, "missing").reason).toContain("찾을 수");
+
+    const dismissed = dismissEmployee(initial, first.id);
+    expect(dismissed.dismissed).toBe(true);
+    expect(dismissed.state.employees).toHaveLength(1);
+    expect(dismissed.state.staff).toBe(1);
+    expect(getServiceCapacity(dismissed.state)).toBeLessThan(getServiceCapacity(initial));
+    const last = dismissEmployee(dismissed.state, dismissed.state.employees[0].id);
+    expect(last.dismissed).toBe(false);
+    expect(last.reason).toContain("최소");
+    expect(dismissEmployee(initial, "missing").dismissed).toBe(false);
   });
 });
