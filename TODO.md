@@ -38,7 +38,9 @@
 - [ ] package-lock.json 생성 및 저장소 반영으로 설치 버전 고정
 - [x] GitHub Dependabot으로 npm 및 GitHub Actions 의존성 업데이트 PR 활성화
 - [x] CI에 npm audit --audit-level=high 검사 추가
-- [ ] 실제 npm audit 결과 확인 및 발견된 취약점 수정
+- [x] Vite를 ^6.4.6으로 업데이트해 공개 보안 권고의 수정 버전 이상으로 설정
+- [x] Vitest를 ^3.2.6으로 업데이트해 공개 보안 권고의 수정 버전 이상으로 설정
+- [ ] 실제 npm audit 결과 확인 및 전체 의존성 트리 취약점 수정
 - [ ] 새 CI 실행에서 의존성 검사·테스트·프로덕션 빌드 통과 확인
 
 ## P1 — 음식점 운영 깊이
@@ -93,6 +95,7 @@
 - [x] 사업 시뮬레이션 브랜치 전용 GitHub Actions CI 워크플로 추가
 - [x] CI에서 심각도 high 이상의 npm 취약점 검사 추가
 - [x] npm 및 GitHub Actions 자동 업데이트용 Dependabot 설정 추가
+- [x] Vite·Vitest 직접 의존성의 공개 보안 권고 수정 버전 반영
 - [ ] 새 CI 워크플로의 첫 실행 결과 확인
 
 ## 브랜치 및 배포
