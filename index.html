@@ -143,7 +143,11 @@ function rebalanceWorkforce(c){
  let gatherers=members.filter(r=>r.job==='채집가').length;
  const targetGatherers=members.length>=5?Math.min(3,Math.floor(members.length/10)+1):0;
  while(gatherers<targetGatherers){
-  const candidate=findFlexible();
+  let candidate=members.find(r=>['목수','공예가'].includes(r.job));
+  if(!candidate&&carriers>targetCarriers){
+   candidate=members.find(r=>r.job==='운반꾼');
+   if(candidate)carriers--;
+  }
   if(!candidate)break;
   setResidentJob(candidate,'채집가');
   gatherers++;
