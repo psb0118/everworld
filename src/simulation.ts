@@ -140,10 +140,10 @@ export const INGREDIENTS: readonly IngredientDefinition[] = [
 ] as const;
 
 export const SUPPLIERS: readonly SupplierDefinition[] = [
-  { id: "rice-mill", name: "동네 정미소", ingredientId: "rice", unitPrice: 1.25, deliveryDays: 1 },
-  { id: "butcher", name: "한결 정육점", ingredientId: "pork", unitPrice: 2.25, deliveryDays: 2 },
-  { id: "farm", name: "푸른들 농산", ingredientId: "vegetables", unitPrice: 0.9, deliveryDays: 1 },
-  { id: "tofu-maker", name: "매일두부", ingredientId: "tofu", unitPrice: 1.1, deliveryDays: 2 },
+  { id: "rice-mill", name: "동네 정미소", ingredientId: "rice", unitPrice: 1.2, deliveryDays: 1 },
+  { id: "butcher", name: "한결 정육점", ingredientId: "pork", unitPrice: 2.1, deliveryDays: 2 },
+  { id: "farm", name: "푸른들 농산", ingredientId: "vegetables", unitPrice: 0.8, deliveryDays: 1 },
+  { id: "tofu-maker", name: "매일두부", ingredientId: "tofu", unitPrice: 1.0, deliveryDays: 2 },
 ] as const;
 
 export const STARTING_MENUS: readonly MenuItem[] = [
