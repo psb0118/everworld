@@ -40,6 +40,19 @@ test('market targets respect storage capacity and scarcity changes the index', (
   assert.equal(market(full, 'wood').price, 0.5);
 });
 
+test('wood reserve protects self-deficient settlements while allowing forest regions to export', () => {
+  const weak = { pop: 10, structureCount: 4, wood: 18, woodPotential: 0.35, stonePotential: 1.1 };
+  const strong = { pop: 10, structureCount: 4, wood: 30, woodPotential: 1, stonePotential: 0.3 };
+  const residents = [
+    { community: weak, job: '채집가' },
+    { community: strong, job: '채집가' },
+    { community: strong, job: '채집가' }
+  ];
+  const market = buildFunction('resourceMarketState', ['residents'], [residents]);
+  assert.equal(market(weak, 'wood').surplus, 0);
+  assert.ok(market(strong, 'wood').surplus > 0);
+});
+
 test('trade requires both settlements and respects the shared trade level', () => {
   const tradeLevel = buildFunction('tradeLevel');
   assert.equal(tradeLevel({ a: { trade: 1 }, b: { trade: 0 } }), 0);
@@ -67,15 +80,15 @@ test('cargo leaves the source, reserves destination capacity, then arrives', () 
 
   assert.equal(load({ a: source, b: destination }, trader), true);
   assert.equal(trader.cargo.resource, 'wood');
-  assert.equal(source.wood, 58);
+  assert.equal(source.wood, 57.5);
   assert.equal(destination.wood, 0);
-  assert.equal(destination.tradeIncoming.wood, 2);
+  assert.equal(destination.tradeIncoming.wood, 2.5);
 
-  assert.equal(deliver(trader), 2);
-  assert.equal(destination.wood, 2);
+  assert.equal(deliver(trader), 2.5);
+  assert.equal(destination.wood, 2.5);
   assert.equal(destination.tradeIncoming.wood, 0);
-  assert.equal(source.tradeByResource.wood.out, 2);
-  assert.equal(destination.tradeByResource.wood.in, 2);
+  assert.equal(source.tradeByResource.wood.out, 2.5);
+  assert.equal(destination.tradeByResource.wood.in, 2.5);
 });
 
 test('a full destination warehouse does not accept a new shipment', () => {
@@ -215,4 +228,23 @@ test('workforce balancing protects minimum gatherers when other flexible jobs ru
   assert.equal(result.gatherers, 2);
   assert.equal(count('채집가'), 2);
   assert.equal(count('농부'), 8);
+});
+
+test('wood-oriented regions receive a modest local gathering advantage', () => {
+  const c = {
+    food: 50, fieldFood: 0, health: 75, agri: 0,
+    wood: 0, stone: 0, woodPotential: 1, stonePotential: 0.3,
+    tradeIncoming: { food: 0, wood: 0, stone: 0 },
+    produced: 0, transported: 0, consumed: 0,
+    woodProduced: 0, stoneProduced: 0, woodConsumed: 0
+  };
+  const residents = [{ community: c, job: '채집가' }];
+  const run = buildFunction(
+    'updateEconomy',
+    ['communities', 'residents', 'season', 'SEASON_LENGTH'],
+    [[c], residents, 0, 8]
+  );
+  run(8);
+  assert.equal(c.woodProduced, 1.125);
+  assert.equal(c.woodConsumed, 0.0625);
 });
