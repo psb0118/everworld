@@ -194,7 +194,7 @@ export function changeStaff(state: BusinessState, delta: number): BusinessState 
 export function buyIngredient(
   state: BusinessState,
   ingredientId: IngredientId,
-  quantity = ECONOMY.purchaseBatch,
+  quantity: number = ECONOMY.purchaseBatch,
 ): PurchaseResult {
   const definition = getIngredientDefinition(ingredientId);
   const current = getStock(state, ingredientId);
