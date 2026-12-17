@@ -4,6 +4,7 @@ import {
   buyStock,
   changeStaff,
   createInitialState,
+  estimateCustomerDemand,
   runBusinessDay,
   setMenuPrice,
   type BusinessState,
@@ -88,11 +89,6 @@ function money(value: number): string {
   return `${Math.round(value * 1_000).toLocaleString("ko-KR")}원`;
 }
 
-function estimateDemand(current: BusinessState): number {
-  const ratio = current.competitorPrice / Math.max(6, current.menuPrice);
-  return Math.max(0, Math.round(58 * Math.pow(ratio, 1.15) * (0.65 + current.reputation / 125) * current.economyIndex));
-}
-
 function renderReport(report: DailyReport): string {
   const sign = report.netProfit >= 0 ? "+" : "";
   const resultClass = report.netProfit >= 0 ? "positive" : "negative";
@@ -114,7 +110,7 @@ function render(): void {
   $("#inventoryValue").textContent = `${Math.floor(state.inventory)}인분`;
   $("#competitorValue").textContent = `${money(state.competitorPrice)} / 인`;
   $("#economyValue").textContent = `${Math.round(state.economyIndex * 100)}%`;
-  $("#demandValue").textContent = `약 ${estimateDemand(state)}명`;
+  $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}명`;
   $("#reportList").innerHTML = state.history.length
     ? state.history.slice(0, 7).map(renderReport).join("")
     : '<p class="empty-state">아직 영업 기록이 없어. 첫 영업을 시작해 봐.</p>';
@@ -234,6 +230,7 @@ $("#openBusiness").addEventListener("click", () => {
 });
 
 sceneCleanup = createStoreScene($("#storeScene"));
+window.addEventListener("beforeunload", () => sceneCleanup?.(), { once: true });
 render();
 
 if (import.meta.hot) {
