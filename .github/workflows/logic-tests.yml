@@ -28,3 +28,11 @@ jobs:
           node-version: 20
       - name: Run economy and trade regression tests
         run: node --test tests/economy.test.mjs
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Start local web server
+        run: nohup python3 -m http.server 4173 --bind 127.0.0.1 > /tmp/everworld-http.log 2>&1 &
+      - name: Run browser smoke test
+        run: node tests/browser-smoke.mjs
