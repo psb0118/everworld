@@ -31,7 +31,7 @@ test('the complete browser module remains syntactically valid', () => {
 test('market targets respect storage capacity and scarcity changes the index', () => {
   const market = buildFunction('resourceMarketState', ['residents'], [[]]);
   const empty = { pop: 200, structureCount: 4, food: 0, wood: 0, stone: 0 };
-  const full = { pop: 200, structureCount: 4, food: 100, wood: 120, stone: 120 };
+  const full = { pop: 10, structureCount: 4, food: 100, wood: 120, stone: 120 };
 
   assert.equal(market(empty, 'food').target, 100);
   assert.equal(market(empty, 'wood').target, 120);
