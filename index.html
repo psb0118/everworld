@@ -141,7 +141,7 @@ function rebalanceWorkforce(c){
   carriers++;
  }
  let gatherers=members.filter(r=>r.job==='채집가').length;
- const targetGatherers=members.length>=5?Math.min(3,Math.floor(members.length/10)+1):0;
+ const targetGatherers=members.length>=5?Math.min(3,Math.floor(members.length/12)+1):0;
  while(gatherers<targetGatherers){
   let candidate=members.find(r=>['목수','공예가'].includes(r.job));
   if(!candidate&&carriers>targetCarriers){
