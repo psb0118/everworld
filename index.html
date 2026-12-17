@@ -141,7 +141,7 @@ function rebalanceWorkforce(c){
   carriers++;
  }
  let gatherers=members.filter(r=>r.job==='채집가').length;
- const targetGatherers=members.length>=5?1:0;
+ const targetGatherers=members.length>=5?Math.min(3,Math.floor(members.length/10)+1):0;
  while(gatherers<targetGatherers){
   const candidate=findFlexible();
   if(!candidate)break;
@@ -323,7 +323,7 @@ function updateEconomy(dt){
   const carriers=members.filter(r=>r.job==='운반꾼').length;
   const gatherers=members.filter(r=>r.job==='채집가').length;
   const incoming=c.tradeIncoming||{food:0,wood:0,stone:0};
-  const woodGain=Math.min(gatherers*3.2*(c.woodPotential||.5)*yearFraction,Math.max(0,120-c.wood-(incoming.wood||0)));
+  const woodGain=Math.min(gatherers*3.6*(c.woodPotential||.5)*yearFraction,Math.max(0,120-c.wood-(incoming.wood||0)));
   const stoneGain=Math.min(gatherers*2.1*(c.stonePotential||.5)*yearFraction,Math.max(0,120-c.stone-(incoming.stone||0)));
   c.wood+=woodGain;c.stone+=stoneGain;
   c.woodProduced=(c.woodProduced||0)+woodGain;c.stoneProduced=(c.stoneProduced||0)+stoneGain;
