@@ -238,7 +238,7 @@ function resourceMarketState(c,key){
  target=Math.min(capacity,target);
  const stock=Math.max(0,c[key]||0);
  const price=Math.max(.5,Math.min(2.5,1+(target-stock)/target*1.5));
- return {target,stock,price,shortage:Math.max(0,target-stock),surplus:Math.max(0,stock-target*.75)};
+ return {target,stock,price,shortage:Math.max(0,target-stock),surplus:Math.max(0,stock-target*.5)};
 }
 function loadTradeShipment(route,trader){
  const level=tradeLevel(route);
