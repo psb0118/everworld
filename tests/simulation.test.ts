@@ -18,8 +18,10 @@ import {
   establishFranchise,
   establishHeadquarters,
   EXPIRY_POLICY,
+  FINANCE_POLICY,
   FRANCHISE_POLICY,
   getBrandAverageRating,
+  getCreditLimit,
   getDistrict,
   getEffectiveMenuPrice,
   getFranchiseDailyRevenue,
@@ -54,12 +56,14 @@ import {
   placeSupplierOrder,
   recruitFranchisee,
   removeMenu,
+  repayLoan,
   runBusinessDay,
   SEAT_POLICY,
   SEAT_UPGRADES,
   SECOND_STORE_POLICY,
   setAutoManage,
   setAutoOrderRule,
+  setAutoRepay,
   setEmployeeWage,
   setExpiryResponse,
   setMenuPrice,
@@ -67,6 +71,7 @@ import {
   STAFF_POLICY,
   STORE_GRADES,
   SUPPLIERS,
+  takeLoan,
   terminateFranchisee,
   trainEmployee,
   upgradeInterior,
@@ -1651,5 +1656,126 @@ describe("franchise and franchisee management", () => {
     expect(left.history[0].franchiseResults[0].left).toBe(true);
     expect(left.history[0].royaltyIncome).toBe(0);
     expect(left.franchise.franchisees).toHaveLength(0);
+  });
+});
+
+describe("loans, interest, tax, and cash flow management", () => {
+  it("limits and issues a loan with a daily interest rate", () => {
+    const initial = createInitialState();
+    expect(initial.finance.loan).toBeNull();
+    expect(initial.finance.autoRepay).toBe(false);
+    expect(initial.finance.totalTaxPaid).toBe(0);
+    const limit = getCreditLimit(initial);
+    expect(limit).toBe(
+      FINANCE_POLICY.baseCreditLimit + initial.reputation * FINANCE_POLICY.creditLimitPerReputation,
+    );
+    expect(takeLoan(initial, Number.NaN).taken).toBe(false);
+    expect(takeLoan(initial, 0).taken).toBe(false);
+    expect(takeLoan(initial, limit + 1).reason).toContain("한도");
+    expect(takeLoan(initial, 100).reason).toContain("최소");
+    const loaned = takeLoan(initial, 2000);
+    expect(loaned.taken).toBe(true);
+    expect(loaned.state.cash).toBe(initial.cash + 2000);
+    expect(loaned.state.finance.loan?.principal).toBe(2000);
+    expect(loaned.state.finance.loan?.dailyInterestRate).toBe(FINANCE_POLICY.dailyInterestRate);
+    expect(loaned.state.finance.loan?.borrowedOn).toBe(initial.day);
+    expect(loaned.state.finance.totalBorrowed).toBe(2000);
+    expect(takeLoan(loaned.state, 500).reason).toContain("이미");
+  });
+
+  it("charges daily interest, lowers taxable profit, and reports operating cash flow", () => {
+    const initial = createInitialState();
+    const baseReport = runBusinessDay(initial).history[0];
+    const loaned = takeLoan(initial, 2000).state;
+    const next = runBusinessDay(loaned);
+    const report = next.history[0];
+    const interest = Math.round(2000 * FINANCE_POLICY.dailyInterestRate * 100) / 100;
+    expect(report.interestExpense).toBe(interest);
+    expect(report.tax).toBeCloseTo(
+      Math.max(
+        0,
+        (baseReport.revenue -
+          baseReport.ingredientCost -
+          baseReport.expiredCost -
+          baseReport.wages -
+          baseReport.rent -
+          baseReport.utilities +
+          baseReport.royaltyIncome -
+          interest) *
+          ECONOMY.taxRate,
+      ),
+      5,
+    );
+    expect(report.netProfit).toBeCloseTo(
+      report.revenue -
+        report.ingredientCost -
+        report.expiredCost -
+        report.wages -
+        report.rent -
+        report.utilities +
+        report.royaltyIncome -
+        report.interestExpense -
+        report.tax,
+      5,
+    );
+    expect(report.operatingCashFlow).toBeCloseTo(
+      report.revenue -
+        report.wages -
+        report.rent -
+        report.utilities -
+        report.tax +
+        report.royaltyIncome -
+        report.interestExpense,
+      5,
+    );
+    expect(report.loanRepayment).toBe(0);
+    expect(report.netCashFlow).toBeCloseTo(report.operatingCashFlow, 5);
+    expect(next.finance.totalInterestPaid).toBeCloseTo(interest, 5);
+    expect(next.finance.totalTaxPaid).toBeCloseTo(report.tax, 5);
+    expect(next.finance.loan?.principal).toBe(2000);
+    expect(next.cash).toBeCloseTo(loaned.cash + report.netCashFlow, 5);
+  });
+
+  it("repays part or all of a loan within available cash", () => {
+    const initial = createInitialState();
+    const loaned = takeLoan(initial, 2000).state;
+    expect(repayLoan(initial, 500).reason).toContain("대출");
+    expect(repayLoan(loaned, Number.NaN).repaid).toBe(0);
+    const partial = repayLoan(loaned, 500);
+    expect(partial.repaid).toBe(500);
+    expect(partial.state.cash).toBe(loaned.cash - 500);
+    expect(partial.state.finance.loan?.principal).toBe(1500);
+    expect(partial.state.finance.totalRepaid).toBe(500);
+    const cashLimited = repayLoan({ ...loaned, cash: 100 }, 500);
+    expect(cashLimited.repaid).toBe(100);
+    expect(cashLimited.state.cash).toBe(0);
+    expect(cashLimited.state.finance.loan?.principal).toBe(1900);
+    expect(repayLoan({ ...loaned, cash: 0 }, 500).reason).toContain("현금");
+    const paidOff = repayLoan(loaned, 5000);
+    expect(paidOff.repaid).toBe(2000);
+    expect(paidOff.state.cash).toBe(loaned.cash - 2000);
+    expect(paidOff.state.finance.loan).toBeNull();
+    expect(paidOff.state.finance.totalRepaid).toBe(2000);
+  });
+
+  it("auto repays loans above the cash reserve after a business day", () => {
+    const initial = createInitialState();
+    const loaned = takeLoan({ ...initial, cash: 200 }, 2000).state;
+    const invalid = setAutoRepay(loaned, "yes" as unknown as boolean);
+    expect(invalid.updated).toBe(false);
+    const auto = setAutoRepay(loaned, true);
+    expect(auto.updated).toBe(true);
+    expect(auto.state.finance.autoRepay).toBe(true);
+    const next = runBusinessDay({ ...auto.state, menus: [] });
+    const report = next.history[0];
+    expect(report.interestExpense).toBeCloseTo(6, 5);
+    expect(report.loanRepayment).toBeCloseTo(1229, 5);
+    expect(next.cash).toBeCloseTo(500, 5);
+    expect(next.finance.loan?.principal).toBeCloseTo(771, 5);
+    expect(next.finance.totalRepaid).toBeCloseTo(1229, 5);
+    expect(report.netCashFlow).toBeCloseTo(report.operatingCashFlow - report.loanRepayment, 5);
+    const manual = runBusinessDay({ ...loaned, menus: [] });
+    expect(manual.history[0].loanRepayment).toBe(0);
+    expect(manual.finance.loan?.principal).toBe(2000);
   });
 });

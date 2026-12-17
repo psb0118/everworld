@@ -17,8 +17,10 @@ import {
   establishFranchise,
   establishHeadquarters,
   EXPIRY_POLICY,
+  FINANCE_POLICY,
   FRANCHISE_POLICY,
   getBrandAverageRating,
+  getCreditLimit,
   getDistrict,
   getFranchiseDailyRevenue,
   getEffectiveMenuPrice,
@@ -51,11 +53,13 @@ import {
   placeSupplierOrder,
   recruitFranchisee,
   removeMenu,
+  repayLoan,
   runBusinessDay,
   SEAT_UPGRADES,
   SECOND_STORE_POLICY,
   setAutoManage,
   setAutoOrderRule,
+  setAutoRepay,
   setRoyaltyRate,
   setEmployeeWage,
   setExpiryResponse,
@@ -64,6 +68,7 @@ import {
   STARTING_DISTRICT_ID,
   STORE_GRADES,
   SUPPLIERS,
+  takeLoan,
   terminateFranchisee,
   trainEmployee,
   upgradeInterior,
@@ -126,6 +131,10 @@ app.innerHTML = `
       <section class="franchise-panel panel">
         <div class="section-heading"><div><p class="eyebrow">FRANCHISE</p><h2>프랜차이즈와 가맹점 관리</h2></div><span class="grade-badge" id="franchiseBadge">-</span></div>
         <div id="franchisePanel"></div>
+      </section>
+      <section class="finance-panel panel">
+        <div class="section-heading"><div><p class="eyebrow">FINANCE</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
+        <div id="financePanel"></div>
       </section>
       <section class="report-card">
         <div class="section-heading"><div><p class="eyebrow">DAILY REPORT</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
@@ -372,6 +381,7 @@ function renderReport(report: DailyReport): string {
     royaltyIncome > 0 || franchiseResults.length > 0
       ? `프랜차이즈 로열티 ${formatSignedMoney(royaltyIncome)} · 가맹점 ${franchiseResults.length - leftCount}곳${leftCount > 0 ? ` · 계약 종료 ${leftCount}곳` : ""}`
       : "";
+  const financeLabel = `현금 흐름: 영업 ${formatSignedMoney(report.operatingCashFlow)} · 이자 ${money(report.interestExpense)} · 세금 ${money(report.tax)}${report.loanRepayment > 0 ? ` · 대출 상환 ${money(report.loanRepayment)}` : ""} · 순변화 ${formatSignedMoney(report.netCashFlow)}`;
   const reviewLines = report.reviews
     .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
     .join("");
@@ -391,9 +401,62 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
+  `;
+}
+
+function renderFinancePanel(): string {
+  const finance = state.finance;
+  const loan = finance.loan;
+  const limit = getCreditLimit(state);
+  const latest = state.history[0];
+  const dailyInterest = loan ? Math.round(loan.principal * loan.dailyInterestRate * 100) / 100 : 0;
+  const loanControls = loan
+    ? `
+      <div class="finance-loan">
+        <div class="branch-top"><strong>대출 잔액 ${money(loan.principal)}</strong><span>${loan.borrowedOn}일차 대출 · 하루 이자 ${money(dailyInterest)}</span></div>
+        <label class="toggle-row"><input type="checkbox" data-toggle-auto-repay ${finance.autoRepay ? "checked" : ""}><span><b>매일 자동 상환</b><small>하루 영업이 끝나면 현금 ${money(FINANCE_POLICY.autoRepayReserve)}을 남기고 남는 현금으로 대출을 갚아.</small></span></label>
+        <div class="finance-open-row">
+          <input id="repayAmount" type="number" min="500000" step="100000" value="500000" aria-label="상환 금액(원)">
+          <button class="buy-button" data-repay-loan>대출 상환</button>
+        </div>
+      </div>
+    `
+    : `
+      <div class="finance-loan">
+        <div class="branch-top"><strong>대출 없음</strong><span>대출 한도 ${money(limit)}</span></div>
+        <div class="finance-open-row">
+          <input id="loanAmount" type="number" min="${FINANCE_POLICY.minLoan * 1_000}" max="${limit * 1_000}" step="500000" value="2000000" aria-label="대출 금액(원)">
+          <button class="buy-button" data-take-loan>대출 받기</button>
+        </div>
+        <small>하루 이자율 ${(FINANCE_POLICY.dailyInterestRate * 100).toFixed(1)}%. 이자는 매일 비용으로 빠지고 세금 계산에서 차감돼.</small>
+      </div>
+    `;
+  const flowRows = latest
+    ? [
+        `<div class="branch-pl-row"><span>최근 영업 현금 흐름</span><strong>${formatSignedMoney(latest.operatingCashFlow)}</strong></div>`,
+        `<div class="branch-pl-row"><span>최근 이자 비용</span><strong>${money(latest.interestExpense)}</strong></div>`,
+        `<div class="branch-pl-row"><span>최근 세금</span><strong>${money(latest.tax)}</strong></div>`,
+        `<div class="branch-pl-row"><span>최근 대출 상환</span><strong>${money(latest.loanRepayment)}</strong></div>`,
+        `<div class="branch-pl-row total"><span>최근 순현금 변화</span><strong>${formatSignedMoney(latest.netCashFlow)}</strong></div>`,
+      ].join("")
+    : '<p class="empty-state">하루 영업을 시작하면 현금 흐름이 기록돼.</p>';
+  return `
+    <div class="hq-summary">
+      <div><small>대출 한도</small><strong>${money(limit)}</strong></div>
+      <div><small>누적 이자</small><strong>${money(finance.totalInterestPaid)}</strong></div>
+      <div><small>누적 세금</small><strong>${money(finance.totalTaxPaid)}</strong></div>
+    </div>
+    <div class="franchise-toolbar">
+      ${loanControls}
+      <small class="hint">누적 대출 ${money(finance.totalBorrowed)} · 누적 상환 ${money(finance.totalRepaid)}</small>
+    </div>
+    <div class="hq-card finance-flow">
+      <div class="branch-top"><strong>현금 흐름</strong><span>본점 최근 영업 기준</span></div>
+      ${flowRows}
+    </div>
   `;
 }
 
@@ -657,6 +720,10 @@ function render(): void {
     ? `가맹점 ${state.franchise.franchisees.length}곳`
     : "미설립";
   $("#franchisePanel").innerHTML = renderFranchisePanel();
+  $("#financeBadge").textContent = state.finance.loan
+    ? `대출 ${money(state.finance.loan.principal)}`
+    : "대출 없음";
+  $("#financePanel").innerHTML = renderFinancePanel();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
   const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
@@ -957,6 +1024,37 @@ $("#districtList").addEventListener("click", (event) => {
   const result = moveDistrict(state, districtId);
   state = result.state;
   if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어.");
+  render();
+});
+
+$("#financePanel").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.closest("[data-take-loan]")) {
+    const input = document.querySelector<HTMLInputElement>("#loanAmount");
+    const amount = Number(input?.value ?? 0) / 1_000;
+    const result = takeLoan(state, amount);
+    state = result.state;
+    if (!result.taken) showMessage(result.reason ?? "대출을 받을 수 없어.");
+    render();
+    return;
+  }
+  if (target.closest("[data-repay-loan]")) {
+    const input = document.querySelector<HTMLInputElement>("#repayAmount");
+    const amount = Number(input?.value ?? 0) / 1_000;
+    const result = repayLoan(state, amount);
+    state = result.state;
+    if (result.repaid <= 0) showMessage(result.reason ?? "대출을 상환할 수 없어.");
+    render();
+  }
+});
+
+$("#financePanel").addEventListener("change", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || !target.matches("[data-toggle-auto-repay]")) return;
+  const result = setAutoRepay(state, target.checked);
+  state = result.state;
+  if (!result.updated) showMessage(result.reason ?? "자동 상환 설정을 바꿀 수 없어.");
   render();
 });
 

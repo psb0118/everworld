@@ -175,6 +175,10 @@ export interface DailyReport {
   rent: number;
   utilities: number;
   tax: number;
+  interestExpense: number;
+  operatingCashFlow: number;
+  loanRepayment: number;
+  netCashFlow: number;
   netProfit: number;
   cashAfter: number;
   reputationAfter: number;
@@ -217,6 +221,7 @@ export interface BusinessState {
   employees: Employee[];
   headquarters: HeadquartersState;
   franchise: FranchiseState;
+  finance: FinanceState;
   manager: Manager | null;
   autoManage: boolean;
   competitorPrice: number;
@@ -321,6 +326,21 @@ export interface FranchiseResult {
   royalty: number;
   satisfactionAfter: number;
   left: boolean;
+}
+
+export interface LoanState {
+  principal: number;
+  dailyInterestRate: number;
+  borrowedOn: number;
+}
+
+export interface FinanceState {
+  loan: LoanState | null;
+  autoRepay: boolean;
+  totalBorrowed: number;
+  totalRepaid: number;
+  totalInterestPaid: number;
+  totalTaxPaid: number;
 }
 
 export const ECONOMY = {
@@ -440,6 +460,14 @@ export const FRANCHISE_POLICY = {
   dailySatisfactionBase: -0.5,
   logisticsSupportPerLevel: 0.4,
   royaltySensitivity: 40,
+} as const;
+
+export const FINANCE_POLICY = {
+  minLoan: 500,
+  baseCreditLimit: 3_000,
+  creditLimitPerReputation: 20,
+  dailyInterestRate: 0.003,
+  autoRepayReserve: 500,
 } as const;
 
 export const COOKING = {
@@ -730,6 +758,14 @@ export function createInitialState(): BusinessState {
       totalRoyalties: 0,
       totalFees: 0,
       totalRecruitingCosts: 0,
+    },
+    finance: {
+      loan: null,
+      autoRepay: false,
+      totalBorrowed: 0,
+      totalRepaid: 0,
+      totalInterestPaid: 0,
+      totalTaxPaid: 0,
     },
     manager: null,
     autoManage: false,
@@ -1420,6 +1456,86 @@ export function terminateFranchisee(
   };
 }
 
+export function getCreditLimit(state: BusinessState): number {
+  return (
+    FINANCE_POLICY.baseCreditLimit +
+    clamp(state.reputation, 0, 100) * FINANCE_POLICY.creditLimitPerReputation
+  );
+}
+
+export function takeLoan(
+  state: BusinessState,
+  amount: number,
+): { state: BusinessState; taken: boolean; reason?: string } {
+  if (state.finance.loan) {
+    return { state, taken: false, reason: "이미 대출이 있습니다. 먼저 상환해 주세요." };
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { state, taken: false, reason: "대출 금액이 올바르지 않습니다." };
+  }
+  const principal = Math.round(amount * 100) / 100;
+  if (principal < FINANCE_POLICY.minLoan) {
+    return { state, taken: false, reason: `최소 대출 금액은 ${FINANCE_POLICY.minLoan * 1_000}원입니다.` };
+  }
+  const limit = getCreditLimit(state);
+  if (principal > limit) {
+    return { state, taken: false, reason: "대출 한도를 초과했습니다." };
+  }
+  return {
+    state: {
+      ...state,
+      cash: state.cash + principal,
+      finance: {
+        ...state.finance,
+        loan: { principal, dailyInterestRate: FINANCE_POLICY.dailyInterestRate, borrowedOn: state.day },
+        totalBorrowed: Math.round((state.finance.totalBorrowed + principal) * 100) / 100,
+      },
+    },
+    taken: true,
+  };
+}
+
+export function repayLoan(
+  state: BusinessState,
+  amount: number,
+): { state: BusinessState; repaid: number; reason?: string } {
+  if (!state.finance.loan) {
+    return { state, repaid: 0, reason: "상환할 대출이 없습니다." };
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { state, repaid: 0, reason: "상환 금액이 올바르지 않습니다." };
+  }
+  const requested = Math.round(amount * 100) / 100;
+  const availableCash = Math.max(0, state.cash);
+  const repaid = Math.min(requested, state.finance.loan.principal, availableCash);
+  if (repaid <= 0) {
+    return { state, repaid: 0, reason: "상환할 현금이 부족합니다." };
+  }
+  const remaining = Math.round((state.finance.loan.principal - repaid) * 100) / 100;
+  return {
+    state: {
+      ...state,
+      cash: Math.round((state.cash - repaid) * 100) / 100,
+      finance: {
+        ...state.finance,
+        loan: remaining > 0.005 ? { ...state.finance.loan, principal: remaining } : null,
+        totalRepaid: Math.round((state.finance.totalRepaid + repaid) * 100) / 100,
+      },
+    },
+    repaid,
+  };
+}
+
+export function setAutoRepay(
+  state: BusinessState,
+  enabled: boolean,
+): { state: BusinessState; updated: boolean; reason?: string } {
+  if (typeof enabled !== "boolean") {
+    return { state, updated: false, reason: "자동 상환 설정이 올바르지 않습니다." };
+  }
+  return { state: { ...state, finance: { ...state.finance, autoRepay: enabled } }, updated: true };
+}
+
 export function isAutoManageActive(state: BusinessState): boolean {
   return state.manager !== null && state.autoManage;
 }
@@ -1927,9 +2043,35 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
   // 식재료 구매 시 현금은 이미 차감된다. 따라서 손익에는 사용·폐기 원가를 반영하되,
   // 현금 흐름에서는 같은 재료비를 다시 차감하지 않는다.
   const operatingProfit = revenue - ingredientCost - expiredCost - wages - rent - utilities + royaltyIncome;
-  const tax = Math.max(0, operatingProfit * ECONOMY.taxRate);
-  const netProfit = operatingProfit - tax;
-  const cashFlow = revenue - wages - rent - utilities - tax + royaltyIncome;
+  const interestExpense = state.finance.loan
+    ? Math.round(state.finance.loan.principal * state.finance.loan.dailyInterestRate * 100) / 100
+    : 0;
+  const taxableProfit = operatingProfit - interestExpense;
+  const tax = Math.max(0, taxableProfit * ECONOMY.taxRate);
+  const netProfit = operatingProfit - interestExpense - tax;
+  const operatingCashFlow = revenue - wages - rent - utilities - tax + royaltyIncome - interestExpense;
+  let finance: FinanceState = {
+    ...state.finance,
+    totalTaxPaid: Math.round((state.finance.totalTaxPaid + tax) * 100) / 100,
+    totalInterestPaid: Math.round((state.finance.totalInterestPaid + interestExpense) * 100) / 100,
+  };
+  let cashAfter = workingState.cash + operatingCashFlow;
+  let loanRepayment = 0;
+  if (finance.loan && finance.loan.principal > 0 && finance.autoRepay) {
+    const available = Math.max(0, cashAfter - FINANCE_POLICY.autoRepayReserve);
+    const repayment = Math.min(finance.loan.principal, Math.round(available * 100) / 100);
+    if (repayment > 0) {
+      loanRepayment = repayment;
+      cashAfter = Math.round((cashAfter - repayment) * 100) / 100;
+      const remaining = Math.round((finance.loan.principal - repayment) * 100) / 100;
+      finance = {
+        ...finance,
+        loan: remaining > 0.005 ? { ...finance.loan, principal: remaining } : null,
+        totalRepaid: Math.round((finance.totalRepaid + repayment) * 100) / 100,
+      };
+    }
+  }
+  const netCashFlow = operatingCashFlow - loanRepayment;
   const serviceRatio = customersWanted === 0 ? 1 : customersServed / customersWanted;
   const hygiene = clamp(
     Math.round(
@@ -2010,8 +2152,12 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     rent,
     utilities,
     tax,
+    interestExpense,
+    operatingCashFlow,
+    loanRepayment,
+    netCashFlow,
     netProfit,
-    cashAfter: workingState.cash + cashFlow,
+    cashAfter,
     reputationAfter,
     storeGrade,
     brandReviewCount,
@@ -2040,7 +2186,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
   return {
     ...state,
     day,
-    cash: workingState.cash + cashFlow,
+    cash: cashAfter,
     totalRevenue: state.totalRevenue + revenue,
     totalNetProfit: state.totalNetProfit + netProfit,
     reputation: reputationAfter,
@@ -2055,6 +2201,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     economyIndex,
     employees,
     franchise,
+    finance,
     history: [report, ...state.history].slice(0, 14),
   };
 }
