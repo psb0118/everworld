@@ -11,8 +11,10 @@ function extractFunction(name) {
   const start = html.indexOf(`function ${name}(`);
   assert.notEqual(start, -1, `Missing function: ${name}`);
   const end = html.indexOf('\n}', start);
-  assert.notEqual(end, -1, `Could not find end of function: ${name}`);
-  return html.slice(start, end + 2);
+  if (end !== -1) return html.slice(start, end + 2);
+  const nextFunction = html.indexOf('\nfunction ', start + 1);
+  assert.notEqual(nextFunction, -1, `Could not find end of one-line function: ${name}`);
+  return html.slice(start, nextFunction).trim();
 }
 
 function buildFunction(name, parameters = [], values = []) {
