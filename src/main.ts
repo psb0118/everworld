@@ -32,6 +32,7 @@ if (!app) throw new Error("앱 컨테이너를 찾을 수 없습니다.");
 
 let state: BusinessState = createInitialState();
 let sceneCleanup: (() => void) | undefined;
+const expiryDiscountPercent = Math.round(EXPIRY_POLICY.discountRate * 100);
 
 app.innerHTML = `
   <header class="topbar">
@@ -76,7 +77,7 @@ app.innerHTML = `
         </div>
         <div class="expiry-block">
           <div class="control-label"><span>임박 재료 대응</span><strong>오늘·내일 만료 대상</strong></div>
-          <label class="toggle-row"><input type="checkbox" id="discountExpiring"><span><b>임박 재료 할인</b><small>오늘·내일 만료되는 재료를 쓰는 메뉴를 ${Math.round(EXPIRY_POLICY.discountRate * 100)}% 할인해 팔아. 손님이 늘고 남는 재료를 줄일 수 있어.</small></span></label>
+          <label class="toggle-row"><input type="checkbox" id="discountExpiring"><span><b>임박 재료 할인</b><small>오늘·내일 만료되는 재료를 쓰는 메뉴를 ${expiryDiscountPercent}% 할인해 팔아. 손님이 늘고 남는 재료를 줄일 수 있어.</small></span></label>
           <label class="toggle-row"><input type="checkbox" id="emergencyMenuAdjust"><span><b>긴급 메뉴 조정</b><small>재료가 모자라거나 품절된 메뉴의 손님을 다른 판매 가능한 메뉴로 돌려.</small></span></label>
         </div>
         <div class="section-heading ingredient-heading"><div><p class="eyebrow">KITCHEN STOCK</p><h2>식재료 관리</h2></div></div>
@@ -139,7 +140,7 @@ function renderMenus(): string {
           <strong>${name}</strong>
           <small>${escapeHtml(menu.description)}</small>
           <small>재료 원가 ${money(cost)} · 예상 마진 ${money(effectivePrice - cost)}</small>
-          ${discounted ? `<span class="discount-tag">임박 재료 ${Math.round(EXPIRY_POLICY.discountRate * 100)}% 할인 · 정가 ${money(menu.price)}</span>` : ""}
+          ${discounted ? `<span class="discount-tag">임박 재료 ${expiryDiscountPercent}% 할인 · 정가 ${money(menu.price)}</span>` : ""}
           ${available ? "" : '<span class="stock-warning">재료 부족으로 판매 불가</span>'}
         </div>
         <div class="menu-price">
@@ -234,8 +235,8 @@ function renderReport(report: DailyReport): string {
   const wasteLabel = expiredCount > 0
     ? `폐기 ${expiredCount}인분 · 손실 ${money(report.expiredCost)}`
     : "폐기 없음";
-  const discountTotal = report.discountAmount ?? 0;
-  const adjustedCount = report.adjustedSales ?? 0;
+  const discountTotal = report.discountAmount;
+  const adjustedCount = report.adjustedSales;
   const responseLabel = [
     discountTotal > 0 ? `임박 할인 ${money(discountTotal)}` : "",
     adjustedCount > 0 ? `긴급 조정 판매 ${adjustedCount}개` : "",

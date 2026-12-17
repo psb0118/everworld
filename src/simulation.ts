@@ -508,23 +508,21 @@ export function setAutoOrderRule(
   };
 }
 
-function getExpiringSoonIngredients(state: BusinessState): IngredientId[] {
+function getExpiringSoonIngredients(state: BusinessState): Set<IngredientId> {
   const deadline = state.day + EXPIRY_POLICY.soonDays;
-  return INGREDIENTS.filter((definition) =>
-    state.ingredientBatches.some(
-      (batch) =>
-        batch.ingredientId === definition.id &&
-        batch.quantity > 0 &&
-        batch.expiresOn >= state.day &&
-        batch.expiresOn <= deadline,
-    ),
-  ).map((definition) => definition.id);
+  const expiringSoon = new Set<IngredientId>();
+  for (const batch of state.ingredientBatches) {
+    if (batch.quantity > 0 && batch.expiresOn >= state.day && batch.expiresOn <= deadline) {
+      expiringSoon.add(batch.ingredientId);
+    }
+  }
+  return expiringSoon;
 }
 
 export function isMenuDiscounted(state: BusinessState, menu: MenuItem): boolean {
   if (!state.discountExpiring) return false;
   const expiringSoon = getExpiringSoonIngredients(state);
-  return menu.recipe.some((part) => expiringSoon.includes(part.ingredientId));
+  return menu.recipe.some((part) => expiringSoon.has(part.ingredientId));
 }
 
 export function getEffectiveMenuPrice(state: BusinessState, menu: MenuItem): number {
@@ -536,19 +534,13 @@ export function setExpiryResponse(
   state: BusinessState,
   patch: { discountExpiring?: boolean; emergencyMenuAdjust?: boolean },
 ): BusinessState {
-  let discountExpiring = state.discountExpiring;
-  let emergencyMenuAdjust = state.emergencyMenuAdjust;
-  if (patch.discountExpiring !== undefined) {
-    if (typeof patch.discountExpiring !== "boolean") return state;
-    discountExpiring = patch.discountExpiring;
-  }
-  if (patch.emergencyMenuAdjust !== undefined) {
-    if (typeof patch.emergencyMenuAdjust !== "boolean") return state;
-    emergencyMenuAdjust = patch.emergencyMenuAdjust;
-  }
-  if (discountExpiring === state.discountExpiring && emergencyMenuAdjust === state.emergencyMenuAdjust) {
-    return state;
-  }
+  const discountExpiring = patch.discountExpiring ?? state.discountExpiring;
+  const emergencyMenuAdjust = patch.emergencyMenuAdjust ?? state.emergencyMenuAdjust;
+  const valid =
+    typeof discountExpiring === "boolean" &&
+    typeof emergencyMenuAdjust === "boolean" &&
+    (discountExpiring !== state.discountExpiring || emergencyMenuAdjust !== state.emergencyMenuAdjust);
+  if (!valid) return state;
   return { ...state, discountExpiring, emergencyMenuAdjust };
 }
 
@@ -662,14 +654,16 @@ export function canPrepareMenu(state: BusinessState, menu: MenuItem): boolean {
   );
 }
 
+function getMenuDemandWeight(state: BusinessState, menu: MenuItem): number {
+  const effectivePrice = Math.max(ECONOMY.minimumPrice, getEffectiveMenuPrice(state, menu));
+  return menu.popularity * Math.pow(state.competitorPrice / effectivePrice, 1.15);
+}
+
 export function estimateCustomerDemand(state: BusinessState): number {
   const totalPopularity = state.menus.reduce((sum, menu) => sum + menu.popularity, 0);
   if (totalPopularity <= 0) return 0;
-  const weightedPriceFactor = state.menus.reduce((sum, menu) => {
-    const weight = menu.popularity / totalPopularity;
-    const effectivePrice = Math.max(ECONOMY.minimumPrice, getEffectiveMenuPrice(state, menu));
-    return sum + weight * Math.pow(state.competitorPrice / effectivePrice, 1.15);
-  }, 0);
+  const totalWeight = state.menus.reduce((sum, menu) => sum + getMenuDemandWeight(state, menu), 0);
+  const weightedPriceFactor = totalWeight / totalPopularity;
   const reputationFactor = 0.65 + state.reputation / 125;
   return Math.max(
     0,
@@ -678,10 +672,7 @@ export function estimateCustomerDemand(state: BusinessState): number {
 }
 
 function allocateDemand(state: BusinessState, totalDemand: number): Map<string, number> {
-  const weightFor = (menu: MenuItem): number =>
-    menu.popularity *
-    Math.pow(state.competitorPrice / Math.max(ECONOMY.minimumPrice, getEffectiveMenuPrice(state, menu)), 1.15);
-  const totalWeight = state.menus.reduce((sum, menu) => sum + weightFor(menu), 0);
+  const totalWeight = state.menus.reduce((sum, menu) => sum + getMenuDemandWeight(state, menu), 0);
   const allocations = new Map<string, number>();
   if (totalWeight <= 0) {
     state.menus.forEach((menu) => allocations.set(menu.id, 0));
@@ -689,7 +680,7 @@ function allocateDemand(state: BusinessState, totalDemand: number): Map<string, 
   }
 
   const fractions = state.menus.map((menu) => {
-    const weight = weightFor(menu);
+    const weight = getMenuDemandWeight(state, menu);
     const exact = (totalDemand * weight) / totalWeight;
     const base = Math.floor(exact);
     allocations.set(menu.id, base);
@@ -770,18 +761,19 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       delayDays: placed.order.delayDays,
     });
   }
-  const dayState: BusinessState = {
-    ...state,
-    ingredients: summarizeBatches(freshBatches),
-    ingredientBatches: freshBatches,
-  };
-  const customersWanted = estimateCustomerDemand(dayState);
-  const demandByMenu = allocateDemand(dayState, customersWanted);
-  const effectivePriceByMenu = new Map<string, number>(
-    state.menus.map((menu) => [menu.id, getEffectiveMenuPrice(dayState, menu)]),
-  );
+  const customersWanted = estimateCustomerDemand(workingState);
+  const demandByMenu = allocateDemand(workingState, customersWanted);
+  const menuSales: MenuSale[] = state.menus.map((menu) => ({
+    menuId: menu.id,
+    menuName: menu.name,
+    wanted: demandByMenu.get(menu.id) ?? 0,
+    sold: 0,
+    revenue: 0,
+    ingredientCost: 0,
+    unitPrice: getEffectiveMenuPrice(workingState, menu),
+    discountAmount: 0,
+  }));
   let remainingCapacity = state.staff * ECONOMY.customersPerStaff;
-  const menuSales: MenuSale[] = [];
   let revenue = 0;
   let ingredientCost = 0;
   let customersServed = 0;
@@ -792,67 +784,41 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       const stock = getBatchStock(freshBatches, requirement.ingredientId);
       return Math.min(limit, Math.floor(stock / requirement.quantity));
     }, Number.MAX_SAFE_INTEGER);
-  const unitPriceFor = (menu: MenuItem): number => effectivePriceByMenu.get(menu.id) ?? menu.price;
-
-  for (const menu of state.menus) {
-    const wanted = demandByMenu.get(menu.id) ?? 0;
-    const sold = Math.max(0, Math.min(wanted, remainingCapacity, maxServingsFromStock(menu)));
+  const recordSale = (menu: MenuItem, sale: MenuSale, quantity: number): void => {
+    if (quantity <= 0) return;
     let menuCost = 0;
-
-    if (sold > 0) {
-      for (const requirement of menu.recipe) {
-        const used = sold * requirement.quantity;
-        consumeIngredient(freshBatches, requirement.ingredientId, used);
-        menuCost += used * getIngredientDefinition(requirement.ingredientId).unitCost;
-      }
+    for (const requirement of menu.recipe) {
+      const used = quantity * requirement.quantity;
+      consumeIngredient(freshBatches, requirement.ingredientId, used);
+      menuCost += used * getIngredientDefinition(requirement.ingredientId).unitCost;
     }
-
-    const unitPrice = unitPriceFor(menu);
-    const menuRevenue = sold * unitPrice;
-    const menuDiscount = Math.max(0, sold * (menu.price - unitPrice));
-    revenue += menuRevenue;
+    const saleRevenue = quantity * sale.unitPrice;
+    const saleDiscount = Math.max(0, quantity * (menu.price - sale.unitPrice));
+    sale.sold += quantity;
+    sale.revenue += saleRevenue;
+    sale.ingredientCost += menuCost;
+    sale.discountAmount += saleDiscount;
+    revenue += saleRevenue;
     ingredientCost += menuCost;
-    discountAmount += menuDiscount;
-    customersServed += sold;
-    remainingCapacity -= sold;
-    menuSales.push({
-      menuId: menu.id,
-      menuName: menu.name,
-      wanted,
-      sold,
-      revenue: menuRevenue,
-      ingredientCost: menuCost,
-      unitPrice,
-      discountAmount: menuDiscount,
-    });
-  }
+    discountAmount += saleDiscount;
+    customersServed += quantity;
+    remainingCapacity -= quantity;
+  };
+
+  state.menus.forEach((menu, index) => {
+    const sale = menuSales[index];
+    const sold = Math.max(0, Math.min(sale.wanted, remainingCapacity, maxServingsFromStock(menu)));
+    recordSale(menu, sale, sold);
+  });
 
   if (state.emergencyMenuAdjust && remainingCapacity > 0) {
     let unmetDemand = menuSales.reduce((sum, sale) => sum + Math.max(0, sale.wanted - sale.sold), 0);
     state.menus.forEach((menu, index) => {
       if (remainingCapacity <= 0 || unmetDemand <= 0) return;
-      const sale = menuSales[index];
-      const extra = Math.max(0, Math.min(unmetDemand, remainingCapacity, maxServingsFromStock(menu)));
+      const extra = Math.min(unmetDemand, remainingCapacity, maxServingsFromStock(menu));
       if (extra <= 0) return;
-      let menuCost = 0;
-      for (const requirement of menu.recipe) {
-        const used = extra * requirement.quantity;
-        consumeIngredient(freshBatches, requirement.ingredientId, used);
-        menuCost += used * getIngredientDefinition(requirement.ingredientId).unitCost;
-      }
-      const unitPrice = unitPriceFor(menu);
-      const extraRevenue = extra * unitPrice;
-      const extraDiscount = Math.max(0, extra * (menu.price - unitPrice));
-      sale.sold += extra;
-      sale.revenue += extraRevenue;
-      sale.ingredientCost += menuCost;
-      sale.discountAmount += extraDiscount;
-      revenue += extraRevenue;
-      ingredientCost += menuCost;
-      discountAmount += extraDiscount;
-      customersServed += extra;
+      recordSale(menu, menuSales[index], extra);
       adjustedSales += extra;
-      remainingCapacity -= extra;
       unmetDemand -= extra;
     });
   }
