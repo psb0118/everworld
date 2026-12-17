@@ -1,0 +1,30 @@
+name: EVERWORLD logic tests
+
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'tests/**'
+      - '.github/workflows/logic-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'tests/**'
+      - '.github/workflows/logic-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  economy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run economy and trade regression tests
+        run: node --test tests/economy.test.mjs
