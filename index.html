@@ -246,7 +246,12 @@ function resourceMarketState(c,key){
  target=Math.min(capacity,target);
  const stock=Math.max(0,c[key]||0);
  const price=Math.max(.5,Math.min(2.5,1+(target-stock)/target*1.5));
- return {target,stock,price,shortage:Math.max(0,target-stock),surplus:Math.max(0,stock-target*.5)};
+ const woodGatherers=residents.filter(r=>r.community===c&&r.job==='채집가').length;
+ const woodSpecialty=(c.woodPotential||.5)>(c.stonePotential||.5)*1.5;
+ const annualWoodSupply=woodGatherers*3.6*(c.woodPotential||.5)*(woodSpecialty?1.25:1);
+ const annualWoodDemand=headcount*.25;
+ const reserveRatio=key==='wood'?(annualWoodSupply<annualWoodDemand ? .85 : .55):.5;
+ return {target,stock,price,shortage:Math.max(0,target-stock),surplus:Math.max(0,stock-target*reserveRatio)};
 }
 function loadTradeShipment(route,trader){
  const level=tradeLevel(route);
@@ -270,7 +275,7 @@ function loadTradeShipment(route,trader){
   if(!best||score>best.score)best={...item,surplus,deficit,score,target:destinationState.target};
  }
  if(!best){trader.cargo=null;if(trader.mesh.userData.pack)trader.mesh.userData.pack.visible=false;return false;}
- const amount=Math.min(level*2,best.surplus,best.deficit);
+ const amount=Math.min(level*2.5,best.surplus,best.deficit);
  if(amount<.5)return false;
  source[best.key]-=amount;
  destination.tradeIncoming=destination.tradeIncoming||{food:0,wood:0,stone:0};
@@ -339,7 +344,8 @@ function updateEconomy(dt){
   const carriers=members.filter(r=>r.job==='운반꾼').length;
   const gatherers=members.filter(r=>r.job==='채집가').length;
   const incoming=c.tradeIncoming||{food:0,wood:0,stone:0};
-  const woodGain=Math.min(gatherers*3.6*(c.woodPotential||.5)*yearFraction,Math.max(0,120-c.wood-(incoming.wood||0)));
+  const woodSpecialty=(c.woodPotential||.5)>(c.stonePotential||.5)*1.5;
+  const woodGain=Math.min(gatherers*3.6*(c.woodPotential||.5)*(woodSpecialty?1.25:1)*yearFraction,Math.max(0,120-c.wood-(incoming.wood||0)));
   const stoneGain=Math.min(gatherers*2.1*(c.stonePotential||.5)*yearFraction,Math.max(0,120-c.stone-(incoming.stone||0)));
   c.wood+=woodGain;c.stone+=stoneGain;
   c.woodProduced=(c.woodProduced||0)+woodGain;c.stoneProduced=(c.stoneProduced||0)+stoneGain;
