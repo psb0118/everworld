@@ -186,3 +186,10 @@ test('manual one-year advance moves economy, seasons, and trade together', () =>
   assert.equal(seasonCalls, 4);
   assert.equal(tradeSeconds, 32);
 });
+
+test('regional specialty follows each settlement\'s resource potential', () => {
+  const specialty = buildFunction('resourceSpecialty');
+  assert.equal(specialty({ woodPotential: 1, stonePotential: 0.3 }), '목재 중심');
+  assert.equal(specialty({ woodPotential: 0.55, stonePotential: 0.45 }), '균형형 생산');
+  assert.equal(specialty({ woodPotential: 0.35, stonePotential: 1.1 }), '석재 중심');
+});
