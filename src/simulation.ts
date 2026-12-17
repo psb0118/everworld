@@ -1,3 +1,42 @@
+export type IngredientId = "rice" | "pork" | "vegetables" | "tofu";
+
+export interface IngredientDefinition {
+  id: IngredientId;
+  name: string;
+  unit: string;
+  unitCost: number;
+  startingStock: number;
+  capacity: number;
+}
+
+export interface IngredientStock {
+  id: IngredientId;
+  quantity: number;
+}
+
+export interface RecipeRequirement {
+  ingredientId: IngredientId;
+  quantity: number;
+}
+
+export interface MenuItem {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  popularity: number;
+  recipe: RecipeRequirement[];
+}
+
+export interface MenuSale {
+  menuId: string;
+  menuName: string;
+  wanted: number;
+  sold: number;
+  revenue: number;
+  ingredientCost: number;
+}
+
 export interface DailyReport {
   day: number;
   customersWanted: number;
@@ -11,7 +50,8 @@ export interface DailyReport {
   netProfit: number;
   cashAfter: number;
   reputationAfter: number;
-  inventoryAfter: number;
+  ingredientStocksAfter: IngredientStock[];
+  menuSales: MenuSale[];
 }
 
 export interface BusinessState {
@@ -19,11 +59,11 @@ export interface BusinessState {
   day: number;
   cash: number;
   reputation: number;
-  menuPrice: number;
   staff: number;
-  inventory: number;
   competitorPrice: number;
   economyIndex: number;
+  ingredients: IngredientStock[];
+  menus: MenuItem[];
   history: DailyReport[];
 }
 
@@ -35,55 +75,112 @@ export interface PurchaseResult {
 
 export const ECONOMY = {
   startingCash: 18_000,
-  startingInventory: 70,
   startingStaff: 2,
-  startingPrice: 14,
-  startingReputation: 50,
   baseCustomers: 58,
   customersPerStaff: 30,
-  ingredientCostPerCustomer: 4.1,
   wagePerStaff: 115,
   dailyRent: 180,
   dailyUtilities: 55,
-  stockCapacity: 250,
-  stockPurchaseQuantity: 40,
   minimumPrice: 6,
   maximumPrice: 30,
   hiringCost: 250,
   taxRate: 0.08,
+  purchaseBatch: 20,
 } as const;
 
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
-export function createInitialState(): BusinessState {
-  return {
-    businessName: "에버월드 식당",
-    day: 1,
-    cash: ECONOMY.startingCash,
-    reputation: ECONOMY.startingReputation,
-    menuPrice: ECONOMY.startingPrice,
-    staff: ECONOMY.startingStaff,
-    inventory: ECONOMY.startingInventory,
-    competitorPrice: 14,
-    economyIndex: 1,
-    history: [],
-  };
-}
+export const INGREDIENTS: readonly IngredientDefinition[] = [
+  { id: "rice", name: "쌀", unit: "인분", unitCost: 1.2, startingStock: 100, capacity: 200 },
+  { id: "pork", name: "돼지고기", unit: "인분", unitCost: 2.1, startingStock: 35, capacity: 120 },
+  { id: "vegetables", name: "채소", unit: "인분", unitCost: 0.8, startingStock: 70, capacity: 160 },
+  { id: "tofu", name: "두부", unit: "인분", unitCost: 1.0, startingStock: 35, capacity: 120 },
+] as const;
+
+export const STARTING_MENUS: readonly MenuItem[] = [
+  {
+    id: "pork-bowl",
+    name: "제육덮밥",
+    description: "인기 메뉴 · 돼지고기와 채소",
+    price: 14,
+    popularity: 1.2,
+    recipe: [
+      { ingredientId: "rice", quantity: 1 },
+      { ingredientId: "pork", quantity: 1 },
+      { ingredientId: "vegetables", quantity: 1 },
+    ],
+  },
+  {
+    id: "kimchi-stew",
+    name: "김치찌개",
+    description: "든든한 한 끼 · 돼지고기와 채소",
+    price: 13,
+    popularity: 1.05,
+    recipe: [
+      { ingredientId: "rice", quantity: 1 },
+      { ingredientId: "pork", quantity: 1 },
+      { ingredientId: "vegetables", quantity: 1 },
+    ],
+  },
+  {
+    id: "soybean-stew",
+    name: "된장찌개",
+    description: "담백한 메뉴 · 두부와 채소",
+    price: 12,
+    popularity: 0.9,
+    recipe: [
+      { ingredientId: "rice", quantity: 1 },
+      { ingredientId: "tofu", quantity: 1 },
+      { ingredientId: "vegetables", quantity: 1 },
+    ],
+  },
+] as const;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-export function estimateCustomerDemand(state: BusinessState): number {
-  const priceRatio = state.competitorPrice / Math.max(ECONOMY.minimumPrice, state.menuPrice);
-  const reputationFactor = 0.65 + state.reputation / 125;
-  return Math.max(
+function getIngredientDefinition(id: IngredientId): IngredientDefinition {
+  const definition = INGREDIENTS.find((item) => item.id === id);
+  if (!definition) throw new Error(`알 수 없는 식재료: ${id}`);
+  return definition;
+}
+
+function getStock(state: BusinessState, id: IngredientId): number {
+  return state.ingredients.find((item) => item.id === id)?.quantity ?? 0;
+}
+
+function getRecipeCost(menu: MenuItem): number {
+  return menu.recipe.reduce(
+    (total, requirement) =>
+      total + getIngredientDefinition(requirement.ingredientId).unitCost * requirement.quantity,
     0,
-    Math.round(ECONOMY.baseCustomers * Math.pow(priceRatio, 1.15) * reputationFactor * state.economyIndex),
   );
 }
 
-export function setMenuPrice(state: BusinessState, price: number): BusinessState {
-  return { ...state, menuPrice: clamp(price, ECONOMY.minimumPrice, ECONOMY.maximumPrice) };
+export function createInitialState(): BusinessState {
+  return {
+    businessName: "에버월드 식당",
+    day: 1,
+    cash: ECONOMY.startingCash,
+    reputation: 50,
+    staff: ECONOMY.startingStaff,
+    competitorPrice: 14,
+    economyIndex: 1,
+    ingredients: INGREDIENTS.map((item) => ({ id: item.id, quantity: item.startingStock })),
+    menus: STARTING_MENUS.map((menu) => ({ ...menu, recipe: menu.recipe.map((part) => ({ ...part })) })),
+    history: [],
+  };
+}
+
+export function setMenuPrice(state: BusinessState, menuId: string, price: number): BusinessState {
+  return {
+    ...state,
+    menus: state.menus.map((menu) =>
+      menu.id === menuId
+        ? { ...menu, price: clamp(price, ECONOMY.minimumPrice, ECONOMY.maximumPrice) }
+        : menu,
+    ),
+  };
 }
 
 export function changeStaff(state: BusinessState, delta: number): BusinessState {
@@ -94,42 +191,137 @@ export function changeStaff(state: BusinessState, delta: number): BusinessState 
   return { ...state, staff: nextStaff, cash: state.cash - hiringBill };
 }
 
-export function buyStock(state: BusinessState, quantity = ECONOMY.stockPurchaseQuantity): PurchaseResult {
-  const availableSpace = Math.max(0, ECONOMY.stockCapacity - state.inventory);
-  const purchased = Math.min(availableSpace, Math.max(0, Math.floor(quantity)));
-  const cost = purchased * ECONOMY.ingredientCostPerCustomer;
-  if (purchased === 0 || cost > state.cash) return { state, purchased: 0, cost: 0 };
+export function buyIngredient(
+  state: BusinessState,
+  ingredientId: IngredientId,
+  quantity = ECONOMY.purchaseBatch,
+): PurchaseResult {
+  const definition = getIngredientDefinition(ingredientId);
+  const current = getStock(state, ingredientId);
+  const availableSpace = Math.max(0, definition.capacity - current);
+  const affordable = Math.floor(state.cash / definition.unitCost);
+  const purchased = Math.min(availableSpace, Math.max(0, Math.floor(quantity)), affordable);
+  const cost = purchased * definition.unitCost;
+  if (purchased === 0) return { state, purchased: 0, cost: 0 };
+
   return {
-    state: { ...state, inventory: state.inventory + purchased, cash: state.cash - cost },
+    state: {
+      ...state,
+      cash: state.cash - cost,
+      ingredients: state.ingredients.map((item) =>
+        item.id === ingredientId ? { ...item, quantity: item.quantity + purchased } : item,
+      ),
+    },
     purchased,
     cost,
   };
 }
 
+export function getMenuCost(menu: MenuItem): number {
+  return getRecipeCost(menu);
+}
+
+export function canPrepareMenu(state: BusinessState, menu: MenuItem): boolean {
+  return menu.recipe.every((requirement) => getStock(state, requirement.ingredientId) >= requirement.quantity);
+}
+
+export function estimateCustomerDemand(state: BusinessState): number {
+  const totalPopularity = state.menus.reduce((sum, menu) => sum + menu.popularity, 0);
+  if (totalPopularity <= 0) return 0;
+  const weightedPriceFactor = state.menus.reduce((sum, menu) => {
+    const weight = menu.popularity / totalPopularity;
+    return sum + weight * Math.pow(state.competitorPrice / Math.max(ECONOMY.minimumPrice, menu.price), 1.15);
+  }, 0);
+  const reputationFactor = 0.65 + state.reputation / 125;
+  return Math.max(
+    0,
+    Math.round(ECONOMY.baseCustomers * weightedPriceFactor * reputationFactor * state.economyIndex),
+  );
+}
+
+function allocateDemand(state: BusinessState, totalDemand: number): Map<string, number> {
+  const totalWeight = state.menus.reduce(
+    (sum, menu) =>
+      sum + menu.popularity * Math.pow(state.competitorPrice / Math.max(ECONOMY.minimumPrice, menu.price), 1.15),
+    0,
+  );
+  const allocations = new Map<string, number>();
+  if (totalWeight <= 0) {
+    state.menus.forEach((menu) => allocations.set(menu.id, 0));
+    return allocations;
+  }
+
+  const fractions = state.menus.map((menu) => {
+    const weight = menu.popularity * Math.pow(state.competitorPrice / Math.max(ECONOMY.minimumPrice, menu.price), 1.15);
+    const exact = (totalDemand * weight) / totalWeight;
+    const base = Math.floor(exact);
+    allocations.set(menu.id, base);
+    return { id: menu.id, fraction: exact - base };
+  });
+  let remainder = totalDemand - [...allocations.values()].reduce((sum, value) => sum + value, 0);
+  fractions.sort((a, b) => b.fraction - a.fraction);
+  for (let i = 0; i < remainder; i += 1) {
+    const item = fractions[i % fractions.length];
+    allocations.set(item.id, (allocations.get(item.id) ?? 0) + 1);
+  }
+  return allocations;
+}
+
 export function runBusinessDay(state: BusinessState): BusinessState {
   const customersWanted = estimateCustomerDemand(state);
-  const serviceCapacity = state.staff * ECONOMY.customersPerStaff;
-  const customersServed = Math.min(customersWanted, serviceCapacity, Math.floor(state.inventory));
+  const demandByMenu = allocateDemand(state, customersWanted);
+  let remainingCapacity = state.staff * ECONOMY.customersPerStaff;
+  const nextIngredients = state.ingredients.map((item) => ({ ...item }));
+  const menuSales: MenuSale[] = [];
+  let revenue = 0;
+  let ingredientCost = 0;
+  let customersServed = 0;
 
-  const revenue = customersServed * state.menuPrice;
-  const ingredientCost = customersServed * ECONOMY.ingredientCostPerCustomer;
+  for (const menu of state.menus) {
+    const wanted = demandByMenu.get(menu.id) ?? 0;
+    const maxFromStock = menu.recipe.reduce((limit, requirement) => {
+      const stock = nextIngredients.find((item) => item.id === requirement.ingredientId)?.quantity ?? 0;
+      return Math.min(limit, Math.floor(stock / requirement.quantity));
+    }, Number.MAX_SAFE_INTEGER);
+    const sold = Math.max(0, Math.min(wanted, remainingCapacity, maxFromStock));
+    let menuCost = 0;
+
+    if (sold > 0) {
+      for (const requirement of menu.recipe) {
+        const definition = getIngredientDefinition(requirement.ingredientId);
+        const used = sold * requirement.quantity;
+        const stock = nextIngredients.find((item) => item.id === requirement.ingredientId);
+        if (stock) stock.quantity -= used;
+        menuCost += used * definition.unitCost;
+      }
+    }
+
+    const menuRevenue = sold * menu.price;
+    revenue += menuRevenue;
+    ingredientCost += menuCost;
+    customersServed += sold;
+    remainingCapacity -= sold;
+    menuSales.push({
+      menuId: menu.id,
+      menuName: menu.name,
+      wanted,
+      sold,
+      revenue: menuRevenue,
+      ingredientCost: menuCost,
+    });
+  }
+
   const wages = state.staff * ECONOMY.wagePerStaff;
   const rent = ECONOMY.dailyRent;
   const utilities = ECONOMY.dailyUtilities;
   const operatingProfit = revenue - ingredientCost - wages - rent - utilities;
   const tax = Math.max(0, operatingProfit * ECONOMY.taxRate);
   const netProfit = operatingProfit - tax;
-  const inventoryAfter = state.inventory - customersServed;
   const serviceRatio = customersWanted === 0 ? 1 : customersServed / customersWanted;
 
   let reputationAfter = state.reputation;
-  if (serviceRatio >= 0.95 && state.menuPrice <= state.competitorPrice * 1.1) {
-    reputationAfter += 0.8;
-  } else if (serviceRatio < 0.8) {
-    reputationAfter -= 1.8;
-  } else if (state.menuPrice > state.competitorPrice * 1.25) {
-    reputationAfter -= 0.7;
-  }
+  if (serviceRatio >= 0.95) reputationAfter += 0.8;
+  else if (serviceRatio < 0.8) reputationAfter -= 1.8;
   reputationAfter = clamp(reputationAfter, 0, 100);
 
   const day = state.day + 1;
@@ -148,7 +340,8 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     netProfit,
     cashAfter: state.cash + netProfit,
     reputationAfter,
-    inventoryAfter,
+    ingredientStocksAfter: nextIngredients.map((item) => ({ ...item })),
+    menuSales,
   };
 
   return {
@@ -156,7 +349,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     day,
     cash: state.cash + netProfit,
     reputation: reputationAfter,
-    inventory: inventoryAfter,
+    ingredients: nextIngredients,
     competitorPrice,
     economyIndex,
     history: [report, ...state.history].slice(0, 14),
