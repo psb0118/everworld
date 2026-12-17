@@ -197,6 +197,8 @@ export interface BusinessState {
   autoOrderRules: AutoOrderRule[];
   suppliers: SupplierState[];
   kitchenLevel: number;
+  seatLevel: number;
+  interiorLevel: number;
   discountExpiring: boolean;
   emergencyMenuAdjust: boolean;
   menus: MenuItem[];
@@ -213,6 +215,21 @@ export interface KitchenEquipment {
   level: number;
   name: string;
   capacityMinutes: number;
+  upgradeCost: number;
+}
+
+export interface SeatUpgrade {
+  level: number;
+  name: string;
+  seats: number;
+  upgradeCost: number;
+}
+
+export interface InteriorUpgrade {
+  level: number;
+  name: string;
+  demandBonus: number;
+  reviewBonus: number;
   upgradeCost: number;
 }
 
@@ -247,6 +264,22 @@ export const KITCHEN_EQUIPMENT: readonly KitchenEquipment[] = [
   { level: 1, name: "기본 주방", capacityMinutes: 900, upgradeCost: 0 },
   { level: 2, name: "강화 주방", capacityMinutes: 1_260, upgradeCost: 1_200 },
   { level: 3, name: "자동화 주방", capacityMinutes: 1_800, upgradeCost: 2_500 },
+] as const;
+
+export const SEAT_UPGRADES: readonly SeatUpgrade[] = [
+  { level: 1, name: "기본 좌석", seats: 14, upgradeCost: 0 },
+  { level: 2, name: "확장 좌석", seats: 22, upgradeCost: 900 },
+  { level: 3, name: "대형 좌석", seats: 34, upgradeCost: 1_800 },
+] as const;
+
+export const SEAT_POLICY = {
+  turnsPerDay: 5,
+} as const;
+
+export const INTERIOR_UPGRADES: readonly InteriorUpgrade[] = [
+  { level: 1, name: "기본 인테리어", demandBonus: 0, reviewBonus: 0, upgradeCost: 0 },
+  { level: 2, name: "아늑한 인테리어", demandBonus: 0.08, reviewBonus: 0.3, upgradeCost: 700 },
+  { level: 3, name: "프리미엄 인테리어", demandBonus: 0.15, reviewBonus: 0.6, upgradeCost: 1_600 },
 ] as const;
 
 export const COOKING = {
@@ -537,6 +570,8 @@ export function createInitialState(): BusinessState {
       reliability: supplier.reliability,
     })),
     kitchenLevel: 1,
+    seatLevel: 1,
+    interiorLevel: 1,
     discountExpiring: false,
     emergencyMenuAdjust: false,
     autoOrderRules: INGREDIENTS.map((item) => ({
@@ -966,6 +1001,48 @@ export function upgradeKitchen(state: BusinessState): { state: BusinessState; up
   };
 }
 
+export function getSeatUpgrade(state: BusinessState): SeatUpgrade {
+  const upgrade = SEAT_UPGRADES.find((item) => item.level === state.seatLevel);
+  if (!upgrade) throw new Error(`알 수 없는 좌석 단계: ${state.seatLevel}`);
+  return upgrade;
+}
+
+export function getSeatCapacity(state: BusinessState): number {
+  return getSeatUpgrade(state).seats * SEAT_POLICY.turnsPerDay;
+}
+
+export function upgradeSeats(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
+  const current = getSeatUpgrade(state);
+  const next = SEAT_UPGRADES.find((item) => item.level === current.level + 1);
+  if (!next) return { state, upgraded: false, reason: "좌석이 이미 최고 단계입니다." };
+  if (state.cash < next.upgradeCost) {
+    return { state, upgraded: false, reason: "좌석 확장 비용이 부족합니다." };
+  }
+  return {
+    state: { ...state, seatLevel: next.level, cash: state.cash - next.upgradeCost },
+    upgraded: true,
+  };
+}
+
+export function getInteriorUpgrade(state: BusinessState): InteriorUpgrade {
+  const upgrade = INTERIOR_UPGRADES.find((item) => item.level === state.interiorLevel);
+  if (!upgrade) throw new Error(`알 수 없는 인테리어 단계: ${state.interiorLevel}`);
+  return upgrade;
+}
+
+export function upgradeInterior(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
+  const current = getInteriorUpgrade(state);
+  const next = INTERIOR_UPGRADES.find((item) => item.level === current.level + 1);
+  if (!next) return { state, upgraded: false, reason: "인테리어가 이미 최고 단계입니다." };
+  if (state.cash < next.upgradeCost) {
+    return { state, upgraded: false, reason: "인테리어 개선 비용이 부족합니다." };
+  }
+  return {
+    state: { ...state, interiorLevel: next.level, cash: state.cash - next.upgradeCost },
+    upgraded: true,
+  };
+}
+
 export function buyIngredient(
   state: BusinessState,
   ingredientId: IngredientId,
@@ -1080,9 +1157,10 @@ export function estimateCustomerDemand(state: BusinessState): number {
   const trafficFactor = district.footTraffic / district.competition;
   const weightedPriceFactor = (totalWeight / totalPopularity) * trafficFactor;
   const reputationFactor = 0.65 + state.reputation / 125;
+  const interiorFactor = 1 + getInteriorUpgrade(state).demandBonus;
   return Math.max(
     0,
-    Math.round(ECONOMY.baseCustomers * weightedPriceFactor * reputationFactor * state.economyIndex),
+    Math.round(ECONOMY.baseCustomers * weightedPriceFactor * reputationFactor * state.economyIndex * interiorFactor),
   );
 }
 
@@ -1104,7 +1182,7 @@ export function estimateWaitMinutes(
   const averageCookMinutes = getAverageCookMinutes(state);
   const serviceCapacity = getServiceCapacity(state);
   const kitchenServings = averageCookMinutes > 0 ? Math.floor(getKitchenCapacity(state) / averageCookMinutes) : 0;
-  const throughput = Math.min(serviceCapacity, kitchenServings);
+  const throughput = Math.min(serviceCapacity, kitchenServings, getSeatCapacity(state));
   if (throughput <= 0) return SERVICE_POLICY.maxWaitMinutes;
   const overload = demand / throughput - 1;
   return Math.min(
@@ -1113,7 +1191,12 @@ export function estimateWaitMinutes(
   );
 }
 
-export function calculateReviewRating(hygiene: number, serviceScore: number, waitMinutes: number): number {
+export function calculateReviewRating(
+  hygiene: number,
+  serviceScore: number,
+  waitMinutes: number,
+  interiorBonus = 0,
+): number {
   const hygieneScore = clamp(hygiene, 0, 100);
   const service = clamp(serviceScore, 0, 100);
   const waitScore = clamp(100 - waitMinutes * SERVICE_POLICY.waitPenaltyPerMinute, 0, 100);
@@ -1121,7 +1204,7 @@ export function calculateReviewRating(hygiene: number, serviceScore: number, wai
     hygieneScore * SERVICE_POLICY.hygieneWeight +
     service * SERVICE_POLICY.serviceWeight +
     waitScore * SERVICE_POLICY.waitWeight;
-  return Math.round(clamp(total / 20, 1, 5) * 10) / 10;
+  return Math.round(clamp(total / 20 + interiorBonus, 1, 5) * 10) / 10;
 }
 
 function createReviews(day: number, rating: number): CustomerReview[] {
@@ -1242,7 +1325,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   let remainingCookMinutes = kitchenMinutesCapacity;
   let kitchenMinutesUsed = 0;
   let kitchenLimited = false;
-  let remainingCapacity = getServiceCapacity(workingState);
+  let remainingCapacity = Math.min(getServiceCapacity(workingState), getSeatCapacity(workingState));
   let revenue = 0;
   let ingredientCost = 0;
   let customersServed = 0;
@@ -1316,7 +1399,12 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     0,
     100,
   );
-  const reviewRating = calculateReviewRating(hygiene, serviceScore, waitMinutes);
+  const reviewRating = calculateReviewRating(
+    hygiene,
+    serviceScore,
+    waitMinutes,
+    getInteriorUpgrade(workingState).reviewBonus,
+  );
   const reviews = createReviews(state.day, reviewRating);
 
   let reputationAfter = state.reputation;

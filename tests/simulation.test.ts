@@ -17,15 +17,19 @@ import {
   EXPIRY_POLICY,
   getDistrict,
   getEffectiveMenuPrice,
+  getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
   getMenuCost,
+  getSeatCapacity,
+  getSeatUpgrade,
   getServiceCapacity,
   getServiceScore,
   getStaffRole,
   hireEmployee,
   HYGIENE_POLICY,
   INGREDIENTS,
+  INTERIOR_UPGRADES,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
   MENU_DEVELOPMENT,
@@ -33,6 +37,8 @@ import {
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
+  SEAT_POLICY,
+  SEAT_UPGRADES,
   setAutoOrderRule,
   setEmployeeWage,
   setExpiryResponse,
@@ -40,7 +46,9 @@ import {
   STAFF_POLICY,
   SUPPLIERS,
   trainEmployee,
+  upgradeInterior,
   upgradeKitchen,
+  upgradeSeats,
   type BusinessState,
   type DistrictId,
 } from "../src/simulation";
@@ -1056,5 +1064,78 @@ describe("commercial districts", () => {
     const poor = moveDistrict({ ...state, cash: 10 }, "downtown");
     expect(poor.moved).toBe(false);
     expect(poor.reason).toContain("비용");
+  });
+});
+
+describe("seat, kitchen, and interior facility upgrades", () => {
+  it("starts with basic seat, kitchen, and interior levels", () => {
+    const state = createInitialState();
+    expect(state.seatLevel).toBe(1);
+    expect(state.kitchenLevel).toBe(1);
+    expect(state.interiorLevel).toBe(1);
+    expect(getSeatUpgrade(state).seats).toBe(SEAT_UPGRADES[0].seats);
+    expect(getSeatCapacity(state)).toBe(SEAT_UPGRADES[0].seats * SEAT_POLICY.turnsPerDay);
+    expect(getSeatCapacity(state)).toBeGreaterThanOrEqual(ECONOMY.startingStaff * ECONOMY.customersPerStaff);
+    expect(getInteriorUpgrade(state).demandBonus).toBe(0);
+    expect(getInteriorUpgrade(state).reviewBonus).toBe(0);
+  });
+
+  it("upgrades seats with cash and raises the daily customer limit", () => {
+    const initial = createInitialState();
+    const first = upgradeSeats(initial);
+    expect(first.upgraded).toBe(true);
+    expect(first.state.seatLevel).toBe(2);
+    expect(first.state.cash).toBe(initial.cash - SEAT_UPGRADES[1].upgradeCost);
+    expect(getSeatCapacity(first.state)).toBeGreaterThan(getSeatCapacity(initial));
+    const second = upgradeSeats(first.state);
+    expect(second.upgraded).toBe(true);
+    expect(second.state.seatLevel).toBe(3);
+    expect(upgradeSeats(second.state).reason).toContain("최고");
+    expect(upgradeSeats({ ...initial, cash: 10 }).reason).toContain("비용");
+
+    const hireOne = hireEmployee(initial, "service").state;
+    const hireTwo = hireEmployee(hireOne, "service").state;
+    const busyBase: BusinessState = {
+      ...hireTwo,
+      kitchenLevel: 3,
+      reputation: 100,
+      menus: [{ ...initial.menus[0], price: 8, cookMinutes: 10 }],
+      ingredientBatches: initial.ingredientBatches.map((batch) => ({ ...batch, quantity: 150 })),
+      ingredients: initial.ingredients.map((item) => ({ ...item, quantity: 150 })),
+    };
+    const seatTwo = upgradeSeats(busyBase).state;
+    const seatThree = upgradeSeats(seatTwo).state;
+    const [reportOne, reportTwo, reportThree] = [busyBase, seatTwo, seatThree].map(
+      (state) => runBusinessDay(state).history[0],
+    );
+    expect(reportOne.customersServed).toBe(getSeatCapacity(busyBase));
+    expect(reportTwo.customersServed).toBe(getSeatCapacity(seatTwo));
+    expect(reportThree.customersServed).toBe(getServiceCapacity(seatThree));
+    expect(reportThree.customersServed).toBeGreaterThan(reportTwo.customersServed);
+    expect(reportOne.kitchenLimited).toBe(false);
+  });
+
+  it("upgrades interior for more demand and better review ratings", () => {
+    const initial = createInitialState();
+    const baseDemand = estimateCustomerDemand(initial);
+    const baseRating = calculateReviewRating(70, 62, 3);
+    const first = upgradeInterior(initial);
+    expect(first.upgraded).toBe(true);
+    expect(first.state.interiorLevel).toBe(2);
+    expect(first.state.cash).toBe(initial.cash - INTERIOR_UPGRADES[1].upgradeCost);
+    expect(getInteriorUpgrade(first.state).demandBonus).toBeGreaterThan(0);
+    expect(getInteriorUpgrade(first.state).reviewBonus).toBeGreaterThan(0);
+    expect(estimateCustomerDemand(first.state)).toBeGreaterThan(baseDemand);
+    expect(calculateReviewRating(70, 62, 3, getInteriorUpgrade(first.state).reviewBonus)).toBeGreaterThan(
+      baseRating,
+    );
+    const upgradedReport = runBusinessDay(first.state).history[0];
+    const baseReport = runBusinessDay(initial).history[0];
+    expect(upgradedReport.reviewRating).toBeGreaterThan(baseReport.reviewRating);
+    const second = upgradeInterior(first.state);
+    expect(second.upgraded).toBe(true);
+    expect(second.state.interiorLevel).toBe(3);
+    expect(upgradeInterior(second.state).reason).toContain("최고");
+    expect(upgradeInterior({ ...initial, cash: 10 }).reason).toContain("비용");
   });
 });

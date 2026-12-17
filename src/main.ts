@@ -16,14 +16,18 @@ import {
   EXPIRY_POLICY,
   getDistrict,
   getEffectiveMenuPrice,
+  getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
   getMenuCost,
+  getSeatCapacity,
+  getSeatUpgrade,
   getServiceScore,
   getStaffRole,
   hireEmployee,
   HYGIENE_POLICY,
   INGREDIENTS,
+  INTERIOR_UPGRADES,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
   MENU_DEVELOPMENT,
@@ -31,6 +35,7 @@ import {
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
+  SEAT_UPGRADES,
   setAutoOrderRule,
   setEmployeeWage,
   setExpiryResponse,
@@ -38,7 +43,9 @@ import {
   STAFF_POLICY,
   SUPPLIERS,
   trainEmployee,
+  upgradeInterior,
   upgradeKitchen,
+  upgradeSeats,
   type BusinessState,
   type DailyReport,
   type DistrictId,
@@ -121,9 +128,9 @@ app.innerHTML = `
           <p class="hint">홀 직원은 손님 응대를, 주방 직원은 조리 시간을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해.</p>
         </div>
         <div class="control-block">
-          <div class="control-label"><span>주방 설비</span><strong id="kitchenValue">-</strong></div>
-          <div class="kitchen-row"><span id="kitchenCapacity">-</span><button id="upgradeKitchen" class="buy-button">-</button></div>
-          <p class="hint">메뉴마다 조리 시간이 있어. 하루 조리 시간 한도를 넘으면 그만큼만 팔 수 있어.</p>
+          <div class="control-label"><span>시설 개선</span><strong id="facilityValue">-</strong></div>
+          <div id="facilityList" class="facility-list"></div>
+          <p class="hint">좌석은 하루 손님 한도를, 주방은 조리 시간을, 인테리어는 손님 수와 리뷰 평점을 높여.</p>
         </div>
         <button id="openBusiness" class="primary-button">하루 영업 시작</button>
         <p class="hint bottom-hint">메뉴 가격은 손님 수와 메뉴별 판매 비중에 영향을 줘. 재료가 모자란 메뉴는 판매되지 않아.</p>
@@ -316,6 +323,32 @@ function renderReport(report: DailyReport): string {
   `;
 }
 
+function renderFacilities(): string {
+  const seat = getSeatUpgrade(state);
+  const nextSeat = SEAT_UPGRADES.find((item) => item.level === seat.level + 1);
+  const kitchen = getKitchenEquipment(state);
+  const nextKitchen = KITCHEN_EQUIPMENT.find((item) => item.level === kitchen.level + 1);
+  const interior = getInteriorUpgrade(state);
+  const nextInterior = INTERIOR_UPGRADES.find((item) => item.level === interior.level + 1);
+  return `
+    <article class="facility-item">
+      <div class="facility-top"><strong>좌석 · ${seat.name}</strong><span>${seat.seats}석 · 하루 ${getSeatCapacity(state)}명</span></div>
+      <small>좌석이 많을수록 하루에 받을 수 있는 손님이 늘어.</small>
+      <button class="buy-button" data-upgrade-facility="seat" ${nextSeat ? "" : "disabled"}>${nextSeat ? `${nextSeat.name} · ${money(nextSeat.upgradeCost)}` : "최고 단계"}</button>
+    </article>
+    <article class="facility-item">
+      <div class="facility-top"><strong>주방 · ${kitchen.name}</strong><span>하루 ${getKitchenCapacity(state)}분</span></div>
+      <small>조리 시간 한도를 늘려. 주방 직원을 더 두면 시간이 더 늘어.</small>
+      <button class="buy-button" data-upgrade-facility="kitchen" ${nextKitchen ? "" : "disabled"}>${nextKitchen ? `${nextKitchen.name} · ${money(nextKitchen.upgradeCost)}` : "최고 단계"}</button>
+    </article>
+    <article class="facility-item">
+      <div class="facility-top"><strong>인테리어 · ${interior.name}</strong><span>손님 +${Math.round(interior.demandBonus * 100)}% · 리뷰 +${interior.reviewBonus.toFixed(1)}</span></div>
+      <small>분위기가 좋아지면 손님이 늘고 리뷰 평점이 올라가.</small>
+      <button class="buy-button" data-upgrade-facility="interior" ${nextInterior ? "" : "disabled"}>${nextInterior ? `${nextInterior.name} · ${money(nextInterior.upgradeCost)}` : "최고 단계"}</button>
+    </article>
+  `;
+}
+
 function renderDistricts(): string {
   return DISTRICTS.map((district) => {
     const current = district.id === state.districtId;
@@ -399,15 +432,11 @@ function render(): void {
     ? state.history.slice(0, 7).map(renderReport).join("")
     : '<p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p>';
   $("#businessStatus").textContent = state.cash > 0 ? "영업 준비" : "자금 위험";
+  const seat = getSeatUpgrade(state);
   const kitchen = getKitchenEquipment(state);
-  const nextKitchen = KITCHEN_EQUIPMENT.find((item) => item.level === kitchen.level + 1);
-  $("#kitchenValue").textContent = kitchen.name;
-  $("#kitchenCapacity").textContent = `하루 조리 ${getKitchenCapacity(state)}분 (설비 ${kitchen.capacityMinutes}분)`;
-  const kitchenButton = $<HTMLButtonElement>("#upgradeKitchen");
-  kitchenButton.textContent = nextKitchen
-    ? `${nextKitchen.name} 업그레이드 · ${money(nextKitchen.upgradeCost)}`
-    : "최고 단계 주방";
-  kitchenButton.disabled = !nextKitchen;
+  const interior = getInteriorUpgrade(state);
+  $("#facilityValue").textContent = `좌석 ${seat.level} · 주방 ${kitchen.level} · 인테리어 ${interior.level}`;
+  $("#facilityList").innerHTML = renderFacilities();
 }
 
 function createStoreScene(mount: HTMLElement): () => void {
@@ -634,10 +663,20 @@ $("#ingredientList").addEventListener("click", (event) => {
   render();
 });
 
-$("#upgradeKitchen").addEventListener("click", () => {
-  const result = upgradeKitchen(state);
+$("#facilityList").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-upgrade-facility]");
+  if (!button) return;
+  const facility = button.dataset.upgradeFacility;
+  const result =
+    facility === "seat"
+      ? upgradeSeats(state)
+      : facility === "interior"
+        ? upgradeInterior(state)
+        : upgradeKitchen(state);
   state = result.state;
-  if (!result.upgraded) showMessage(result.reason ?? "주방 설비를 업그레이드할 수 없어.");
+  if (!result.upgraded) showMessage(result.reason ?? "시설을 개선할 수 없어.");
   render();
 });
 
