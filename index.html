@@ -349,7 +349,7 @@ function updateEconomy(dt){
   const stoneGain=Math.min(gatherers*2.1*(c.stonePotential||.5)*yearFraction,Math.max(0,120-c.stone-(incoming.stone||0)));
   c.wood+=woodGain;c.stone+=stoneGain;
   c.woodProduced=(c.woodProduced||0)+woodGain;c.stoneProduced=(c.stoneProduced||0)+stoneGain;
-  const woodUse=Math.min(c.wood,members.length*.25*yearFraction);
+  const woodUse=Math.min(c.wood,members.length*.20*yearFraction);
   c.wood-=woodUse;c.woodConsumed=(c.woodConsumed||0)+woodUse;
   const harvest=Math.max(0,(farmers*seasonYield*1.2+c.agri*.45)/4)*fraction;
   c.produced=(c.produced||0)+harvest;
