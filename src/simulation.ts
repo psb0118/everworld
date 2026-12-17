@@ -106,6 +106,8 @@ export interface MenuSale {
   sold: number;
   revenue: number;
   ingredientCost: number;
+  unitPrice: number;
+  discountAmount: number;
 }
 
 export interface DailyReport {
@@ -124,6 +126,8 @@ export interface DailyReport {
   ingredientStocksAfter: IngredientStock[];
   expiredIngredients: IngredientStock[];
   expiredCost: number;
+  discountAmount: number;
+  adjustedSales: number;
   deliveredOrders: DeliveryRecord[];
   autoOrders: AutoOrderRecord[];
   menuSales: MenuSale[];
@@ -142,6 +146,8 @@ export interface BusinessState {
   supplierOrders: SupplierOrder[];
   autoOrderRules: AutoOrderRule[];
   suppliers: SupplierState[];
+  discountExpiring: boolean;
+  emergencyMenuAdjust: boolean;
   menus: MenuItem[];
   history: DailyReport[];
 }
@@ -172,6 +178,11 @@ export const MENU_DEVELOPMENT = {
   maxMenus: 6,
   maxRecipeQuantity: 2,
   nameMaxLength: 16,
+} as const;
+
+export const EXPIRY_POLICY = {
+  discountRate: 0.25,
+  soonDays: 1,
 } as const;
 
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
@@ -333,6 +344,8 @@ export function createInitialState(): BusinessState {
       priceMultiplier: 1,
       reliability: supplier.reliability,
     })),
+    discountExpiring: false,
+    emergencyMenuAdjust: false,
     autoOrderRules: INGREDIENTS.map((item) => ({
       ingredientId: item.id,
       enabled: false,
@@ -495,6 +508,50 @@ export function setAutoOrderRule(
   };
 }
 
+function getExpiringSoonIngredients(state: BusinessState): IngredientId[] {
+  const deadline = state.day + EXPIRY_POLICY.soonDays;
+  return INGREDIENTS.filter((definition) =>
+    state.ingredientBatches.some(
+      (batch) =>
+        batch.ingredientId === definition.id &&
+        batch.quantity > 0 &&
+        batch.expiresOn >= state.day &&
+        batch.expiresOn <= deadline,
+    ),
+  ).map((definition) => definition.id);
+}
+
+export function isMenuDiscounted(state: BusinessState, menu: MenuItem): boolean {
+  if (!state.discountExpiring) return false;
+  const expiringSoon = getExpiringSoonIngredients(state);
+  return menu.recipe.some((part) => expiringSoon.includes(part.ingredientId));
+}
+
+export function getEffectiveMenuPrice(state: BusinessState, menu: MenuItem): number {
+  if (!isMenuDiscounted(state, menu)) return menu.price;
+  return Math.round(menu.price * (1 - EXPIRY_POLICY.discountRate) * 100) / 100;
+}
+
+export function setExpiryResponse(
+  state: BusinessState,
+  patch: { discountExpiring?: boolean; emergencyMenuAdjust?: boolean },
+): BusinessState {
+  let discountExpiring = state.discountExpiring;
+  let emergencyMenuAdjust = state.emergencyMenuAdjust;
+  if (patch.discountExpiring !== undefined) {
+    if (typeof patch.discountExpiring !== "boolean") return state;
+    discountExpiring = patch.discountExpiring;
+  }
+  if (patch.emergencyMenuAdjust !== undefined) {
+    if (typeof patch.emergencyMenuAdjust !== "boolean") return state;
+    emergencyMenuAdjust = patch.emergencyMenuAdjust;
+  }
+  if (discountExpiring === state.discountExpiring && emergencyMenuAdjust === state.emergencyMenuAdjust) {
+    return state;
+  }
+  return { ...state, discountExpiring, emergencyMenuAdjust };
+}
+
 export function changeStaff(state: BusinessState, delta: number): BusinessState {
   if (!Number.isFinite(delta)) return state;
   const nextStaff = clamp(state.staff + Math.trunc(delta), 1, 8);
@@ -610,7 +667,8 @@ export function estimateCustomerDemand(state: BusinessState): number {
   if (totalPopularity <= 0) return 0;
   const weightedPriceFactor = state.menus.reduce((sum, menu) => {
     const weight = menu.popularity / totalPopularity;
-    return sum + weight * Math.pow(state.competitorPrice / Math.max(ECONOMY.minimumPrice, menu.price), 1.15);
+    const effectivePrice = Math.max(ECONOMY.minimumPrice, getEffectiveMenuPrice(state, menu));
+    return sum + weight * Math.pow(state.competitorPrice / effectivePrice, 1.15);
   }, 0);
   const reputationFactor = 0.65 + state.reputation / 125;
   return Math.max(
@@ -620,11 +678,10 @@ export function estimateCustomerDemand(state: BusinessState): number {
 }
 
 function allocateDemand(state: BusinessState, totalDemand: number): Map<string, number> {
-  const totalWeight = state.menus.reduce(
-    (sum, menu) =>
-      sum + menu.popularity * Math.pow(state.competitorPrice / Math.max(ECONOMY.minimumPrice, menu.price), 1.15),
-    0,
-  );
+  const weightFor = (menu: MenuItem): number =>
+    menu.popularity *
+    Math.pow(state.competitorPrice / Math.max(ECONOMY.minimumPrice, getEffectiveMenuPrice(state, menu)), 1.15);
+  const totalWeight = state.menus.reduce((sum, menu) => sum + weightFor(menu), 0);
   const allocations = new Map<string, number>();
   if (totalWeight <= 0) {
     state.menus.forEach((menu) => allocations.set(menu.id, 0));
@@ -632,7 +689,7 @@ function allocateDemand(state: BusinessState, totalDemand: number): Map<string, 
   }
 
   const fractions = state.menus.map((menu) => {
-    const weight = menu.popularity * Math.pow(state.competitorPrice / Math.max(ECONOMY.minimumPrice, menu.price), 1.15);
+    const weight = weightFor(menu);
     const exact = (totalDemand * weight) / totalWeight;
     const base = Math.floor(exact);
     allocations.set(menu.id, base);
@@ -713,25 +770,33 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       delayDays: placed.order.delayDays,
     });
   }
-  const customersWanted = estimateCustomerDemand({
+  const dayState: BusinessState = {
     ...state,
     ingredients: summarizeBatches(freshBatches),
     ingredientBatches: freshBatches,
-  });
-  const demandByMenu = allocateDemand(state, customersWanted);
+  };
+  const customersWanted = estimateCustomerDemand(dayState);
+  const demandByMenu = allocateDemand(dayState, customersWanted);
+  const effectivePriceByMenu = new Map<string, number>(
+    state.menus.map((menu) => [menu.id, getEffectiveMenuPrice(dayState, menu)]),
+  );
   let remainingCapacity = state.staff * ECONOMY.customersPerStaff;
   const menuSales: MenuSale[] = [];
   let revenue = 0;
   let ingredientCost = 0;
   let customersServed = 0;
-
-  for (const menu of state.menus) {
-    const wanted = demandByMenu.get(menu.id) ?? 0;
-    const maxFromStock = menu.recipe.reduce((limit, requirement) => {
+  let discountAmount = 0;
+  let adjustedSales = 0;
+  const maxServingsFromStock = (menu: MenuItem): number =>
+    menu.recipe.reduce((limit, requirement) => {
       const stock = getBatchStock(freshBatches, requirement.ingredientId);
       return Math.min(limit, Math.floor(stock / requirement.quantity));
     }, Number.MAX_SAFE_INTEGER);
-    const sold = Math.max(0, Math.min(wanted, remainingCapacity, maxFromStock));
+  const unitPriceFor = (menu: MenuItem): number => effectivePriceByMenu.get(menu.id) ?? menu.price;
+
+  for (const menu of state.menus) {
+    const wanted = demandByMenu.get(menu.id) ?? 0;
+    const sold = Math.max(0, Math.min(wanted, remainingCapacity, maxServingsFromStock(menu)));
     let menuCost = 0;
 
     if (sold > 0) {
@@ -742,9 +807,12 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       }
     }
 
-    const menuRevenue = sold * menu.price;
+    const unitPrice = unitPriceFor(menu);
+    const menuRevenue = sold * unitPrice;
+    const menuDiscount = Math.max(0, sold * (menu.price - unitPrice));
     revenue += menuRevenue;
     ingredientCost += menuCost;
+    discountAmount += menuDiscount;
     customersServed += sold;
     remainingCapacity -= sold;
     menuSales.push({
@@ -754,6 +822,38 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       sold,
       revenue: menuRevenue,
       ingredientCost: menuCost,
+      unitPrice,
+      discountAmount: menuDiscount,
+    });
+  }
+
+  if (state.emergencyMenuAdjust && remainingCapacity > 0) {
+    let unmetDemand = menuSales.reduce((sum, sale) => sum + Math.max(0, sale.wanted - sale.sold), 0);
+    state.menus.forEach((menu, index) => {
+      if (remainingCapacity <= 0 || unmetDemand <= 0) return;
+      const sale = menuSales[index];
+      const extra = Math.max(0, Math.min(unmetDemand, remainingCapacity, maxServingsFromStock(menu)));
+      if (extra <= 0) return;
+      let menuCost = 0;
+      for (const requirement of menu.recipe) {
+        const used = extra * requirement.quantity;
+        consumeIngredient(freshBatches, requirement.ingredientId, used);
+        menuCost += used * getIngredientDefinition(requirement.ingredientId).unitCost;
+      }
+      const unitPrice = unitPriceFor(menu);
+      const extraRevenue = extra * unitPrice;
+      const extraDiscount = Math.max(0, extra * (menu.price - unitPrice));
+      sale.sold += extra;
+      sale.revenue += extraRevenue;
+      sale.ingredientCost += menuCost;
+      sale.discountAmount += extraDiscount;
+      revenue += extraRevenue;
+      ingredientCost += menuCost;
+      discountAmount += extraDiscount;
+      customersServed += extra;
+      adjustedSales += extra;
+      remainingCapacity -= extra;
+      unmetDemand -= extra;
     });
   }
 
@@ -813,6 +913,8 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     ingredientStocksAfter: ingredients.map((item) => ({ ...item })),
     expiredIngredients: expiredIngredients.filter((item) => item.quantity > 0),
     expiredCost,
+    discountAmount,
+    adjustedSales,
     deliveredOrders,
     autoOrders,
     menuSales,

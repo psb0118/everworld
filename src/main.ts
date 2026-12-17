@@ -8,13 +8,17 @@ import {
   developMenu,
   ECONOMY,
   estimateCustomerDemand,
+  EXPIRY_POLICY,
+  getEffectiveMenuPrice,
   getMenuCost,
   INGREDIENTS,
+  isMenuDiscounted,
   MENU_DEVELOPMENT,
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
   setAutoOrderRule,
+  setExpiryResponse,
   setMenuPrice,
   SUPPLIERS,
   type BusinessState,
@@ -70,6 +74,11 @@ app.innerHTML = `
           <div class="develop-foot"><small id="newMenuCost" class="hint">예상 원가 0원</small><button id="developMenu" class="buy-button">메뉴 개발</button></div>
           <p id="menuNotice" class="hint notice" role="status"></p>
         </div>
+        <div class="expiry-block">
+          <div class="control-label"><span>임박 재료 대응</span><strong>오늘·내일 만료 대상</strong></div>
+          <label class="toggle-row"><input type="checkbox" id="discountExpiring"><span><b>임박 재료 할인</b><small>오늘·내일 만료되는 재료를 쓰는 메뉴를 ${Math.round(EXPIRY_POLICY.discountRate * 100)}% 할인해 팔아. 손님이 늘고 남는 재료를 줄일 수 있어.</small></span></label>
+          <label class="toggle-row"><input type="checkbox" id="emergencyMenuAdjust"><span><b>긴급 메뉴 조정</b><small>재료가 모자라거나 품절된 메뉴의 손님을 다른 판매 가능한 메뉴로 돌려.</small></span></label>
+        </div>
         <div class="section-heading ingredient-heading"><div><p class="eyebrow">KITCHEN STOCK</p><h2>식재료 관리</h2></div></div>
         <div id="ingredientList" class="ingredient-list"></div>
         <p class="hint">자동 발주를 켜면 매일 영업 시작 전에 재고와 예정 물량의 합이 발주점 이하일 때 공급업체에 미리 결제하고 주문해.</p>
@@ -122,16 +131,19 @@ function renderMenus(): string {
     const available = canPrepareMenu(state, menu);
     const cost = getMenuCost(menu);
     const name = escapeHtml(menu.name);
+    const discounted = isMenuDiscounted(state, menu);
+    const effectivePrice = getEffectiveMenuPrice(state, menu);
     return `
       <article class="menu-item ${available ? "" : "unavailable"}">
         <div class="menu-info">
           <strong>${name}</strong>
           <small>${escapeHtml(menu.description)}</small>
-          <small>재료 원가 ${money(cost)} · 예상 마진 ${money(menu.price - cost)}</small>
+          <small>재료 원가 ${money(cost)} · 예상 마진 ${money(effectivePrice - cost)}</small>
+          ${discounted ? `<span class="discount-tag">임박 재료 ${Math.round(EXPIRY_POLICY.discountRate * 100)}% 할인 · 정가 ${money(menu.price)}</span>` : ""}
           ${available ? "" : '<span class="stock-warning">재료 부족으로 판매 불가</span>'}
         </div>
         <div class="menu-price">
-          <strong>${money(menu.price)}</strong>
+          <strong>${money(effectivePrice)}</strong>
           <div class="button-pair compact">
             <button data-menu-price="${menu.id}" data-delta="-0.5" aria-label="${name} 가격 낮추기">−</button>
             <button data-menu-price="${menu.id}" data-delta="0.5" aria-label="${name} 가격 높이기">+</button>
@@ -150,7 +162,13 @@ function renderIngredients(): string {
     const nextBatch = state.ingredientBatches
       .filter((batch) => batch.ingredientId === definition.id && batch.quantity > 0)
       .sort((a, b) => a.expiresOn - b.expiresOn)[0];
-    const expiryLabel = nextBatch ? `소비기한 ${nextBatch.expiresOn}일차` : "재고 없음";
+    const expiryLabel = nextBatch
+      ? nextBatch.expiresOn <= state.day
+        ? "소비기한 오늘 만료"
+        : nextBatch.expiresOn === state.day + 1
+          ? "소비기한 내일 만료"
+          : `소비기한 ${nextBatch.expiresOn}일차`
+      : "재고 없음";
     const rule = state.autoOrderRules.find((item) => item.ingredientId === definition.id);
     const reorderPoint = rule?.reorderPoint ?? 0;
     const orderQuantity = rule?.orderQuantity ?? 0;
@@ -216,6 +234,14 @@ function renderReport(report: DailyReport): string {
   const wasteLabel = expiredCount > 0
     ? `폐기 ${expiredCount}인분 · 손실 ${money(report.expiredCost)}`
     : "폐기 없음";
+  const discountTotal = report.discountAmount ?? 0;
+  const adjustedCount = report.adjustedSales ?? 0;
+  const responseLabel = [
+    discountTotal > 0 ? `임박 할인 ${money(discountTotal)}` : "",
+    adjustedCount > 0 ? `긴급 조정 판매 ${adjustedCount}개` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const deliveryLabel = report.deliveredOrders.length
     ? report.deliveredOrders
         .map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품" + ((delivery.delayDays ?? 0) > 0 ? ` (${delivery.delayDays}일 지연)` : ""))
@@ -232,7 +258,7 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small>${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -244,6 +270,8 @@ function render(): void {
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
   $("#staffValue").textContent = `${state.staff}명`;
+  $<HTMLInputElement>("#discountExpiring").checked = state.discountExpiring;
+  $<HTMLInputElement>("#emergencyMenuAdjust").checked = state.emergencyMenuAdjust;
   $("#competitorValue").textContent = `${money(state.competitorPrice)} / 인`;
   $("#economyValue").textContent = `${Math.round(state.economyIndex * 100)}%`;
   $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}명`;
@@ -446,6 +474,20 @@ $("#ingredientList").addEventListener("click", (event) => {
   }
   render();
 });
+$("#discountExpiring").addEventListener("change", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return;
+  state = setExpiryResponse(state, { discountExpiring: target.checked });
+  render();
+});
+
+$("#emergencyMenuAdjust").addEventListener("change", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return;
+  state = setExpiryResponse(state, { emergencyMenuAdjust: target.checked });
+  render();
+});
+
 $("#ingredientList").addEventListener("change", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;

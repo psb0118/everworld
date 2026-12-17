@@ -7,13 +7,17 @@ import {
   developMenu,
   ECONOMY,
   estimateCustomerDemand,
+  EXPIRY_POLICY,
+  getEffectiveMenuPrice,
   getMenuCost,
   INGREDIENTS,
+  isMenuDiscounted,
   MENU_DEVELOPMENT,
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
   setAutoOrderRule,
+  setExpiryResponse,
   setMenuPrice,
   SUPPLIERS,
   type BusinessState,
@@ -523,5 +527,142 @@ describe("supplier prices, reliability, and delivery delays", () => {
       delayDays: 2,
     });
     expect(deliveredReport!.suppliers.find((supplier) => supplier.supplierId === "butcher")?.reliability).toBe(63);
+  });
+});
+
+describe("expiring ingredient discount and emergency menu adjustment", () => {
+  it("validates expiry response toggles", () => {
+    const state = createInitialState();
+    expect(state.discountExpiring).toBe(false);
+    expect(state.emergencyMenuAdjust).toBe(false);
+    const discounted = setExpiryResponse(state, { discountExpiring: true });
+    expect(discounted.discountExpiring).toBe(true);
+    expect(discounted.emergencyMenuAdjust).toBe(false);
+    const both = setExpiryResponse(discounted, { emergencyMenuAdjust: true });
+    expect(both.discountExpiring).toBe(true);
+    expect(both.emergencyMenuAdjust).toBe(true);
+    expect(setExpiryResponse(both, { discountExpiring: true })).toBe(both);
+    expect(setExpiryResponse(state, { discountExpiring: "yes" as unknown as boolean })).toBe(state);
+    expect(setExpiryResponse(state, { emergencyMenuAdjust: 1 as unknown as boolean })).toBe(state);
+  });
+
+  it("discounts menus that use ingredients expiring today or tomorrow and raises their demand", () => {
+    const initial = createInitialState();
+    const expiringState = setExpiryResponse(
+      {
+        ...initial,
+        day: 5,
+        ingredientBatches: initial.ingredientBatches.map((batch) => {
+          if (batch.ingredientId === "pork") return { ...batch, quantity: 30, expiresOn: 5 };
+          return { ...batch, quantity: 80, expiresOn: 20 };
+        }),
+        ingredients: initial.ingredients.map((item) => ({
+          ...item,
+          quantity: item.id === "pork" ? 30 : item.id === "rice" ? 100 : 80,
+        })),
+      },
+      { discountExpiring: true },
+    );
+    const [porkBowl, kimchiStew, soybeanStew] = expiringState.menus;
+    expect(isMenuDiscounted(expiringState, porkBowl)).toBe(true);
+    expect(isMenuDiscounted(expiringState, kimchiStew)).toBe(true);
+    expect(isMenuDiscounted(expiringState, soybeanStew)).toBe(false);
+    expect(getEffectiveMenuPrice(expiringState, porkBowl)).toBeCloseTo(14 * (1 - EXPIRY_POLICY.discountRate), 5);
+    expect(getEffectiveMenuPrice(expiringState, kimchiStew)).toBeCloseTo(13 * (1 - EXPIRY_POLICY.discountRate), 5);
+    expect(getEffectiveMenuPrice(expiringState, soybeanStew)).toBe(12);
+    expect(isMenuDiscounted({ ...expiringState, discountExpiring: false }, porkBowl)).toBe(false);
+
+    const regularDemand = estimateCustomerDemand({ ...expiringState, discountExpiring: false });
+    const discountedDemand = estimateCustomerDemand(expiringState);
+    expect(discountedDemand).toBeGreaterThan(regularDemand);
+
+    const laterState = setExpiryResponse(
+      {
+        ...expiringState,
+        ingredientBatches: expiringState.ingredientBatches.map((batch) =>
+          batch.ingredientId === "pork" ? { ...batch, expiresOn: 7 } : batch,
+        ),
+      },
+      { discountExpiring: true },
+    );
+    expect(isMenuDiscounted(laterState, porkBowl)).toBe(false);
+  });
+
+  it("records discounted sales and totals in the daily report", () => {
+    const initial = createInitialState();
+    const base: BusinessState = {
+      ...initial,
+      day: 5,
+      ingredientBatches: initial.ingredientBatches.map((batch) => {
+        if (batch.ingredientId === "pork") return { ...batch, quantity: 60, expiresOn: 5 };
+        if (batch.ingredientId === "rice" || batch.ingredientId === "vegetables") {
+          return { ...batch, quantity: 120, expiresOn: 20 };
+        }
+        return { ...batch, quantity: 60, expiresOn: 20 };
+      }),
+      ingredients: initial.ingredients.map((item) => ({
+        ...item,
+        quantity: item.id === "rice" || item.id === "vegetables" ? 120 : 60,
+      })),
+      menus: [initial.menus[0], initial.menus[2]],
+    };
+
+    const regularReport = runBusinessDay(base).history[0];
+    expect(regularReport.discountAmount).toBe(0);
+    expect(regularReport.menuSales.every((sale) => sale.discountAmount === 0)).toBe(true);
+    expect(regularReport.menuSales[0].unitPrice).toBe(base.menus[0].price);
+
+    const report = runBusinessDay(setExpiryResponse(base, { discountExpiring: true })).history[0];
+    const porkSale = report.menuSales[0];
+    const expectedPrice = Math.round(base.menus[0].price * (1 - EXPIRY_POLICY.discountRate) * 100) / 100;
+    expect(porkSale.unitPrice).toBeCloseTo(expectedPrice, 5);
+    expect(porkSale.sold).toBeGreaterThan(0);
+    expect(porkSale.revenue).toBeCloseTo(porkSale.sold * expectedPrice, 5);
+    expect(porkSale.discountAmount).toBeCloseTo(porkSale.sold * (base.menus[0].price - expectedPrice), 5);
+    expect(report.menuSales[1].unitPrice).toBe(base.menus[1].price);
+    expect(report.menuSales[1].discountAmount).toBe(0);
+    expect(report.discountAmount).toBeCloseTo(
+      report.menuSales.reduce((sum, sale) => sum + sale.discountAmount, 0),
+      5,
+    );
+    expect(report.revenue).toBeCloseTo(report.menuSales.reduce((sum, sale) => sum + sale.revenue, 0), 5);
+    expect(report.adjustedSales).toBe(0);
+    expect(report.netProfit).toBe(
+      report.revenue - report.ingredientCost - report.expiredCost - report.wages - report.rent - report.utilities - report.tax,
+    );
+  });
+
+  it("redirects unmet menu demand to other menus when emergency adjustment is on", () => {
+    const initial = createInitialState();
+    const limitedPork: BusinessState = {
+      ...initial,
+      ingredientBatches: initial.ingredientBatches.map((batch) => {
+        if (batch.ingredientId === "pork") return { ...batch, quantity: 5, expiresOn: 10 };
+        if (batch.ingredientId === "tofu" || batch.ingredientId === "vegetables") {
+          return { ...batch, quantity: 100, expiresOn: 10 };
+        }
+        return batch;
+      }),
+      ingredients: initial.ingredients.map((item) => ({
+        ...item,
+        quantity: item.id === "pork" ? 5 : item.id === "tofu" || item.id === "vegetables" ? 100 : item.quantity,
+      })),
+      menus: [initial.menus[0], initial.menus[2]],
+    };
+
+    const normalReport = runBusinessDay(limitedPork).history[0];
+    expect(normalReport.adjustedSales).toBe(0);
+    expect(normalReport.menuSales[0].sold).toBe(5);
+
+    const adjusted = runBusinessDay(setExpiryResponse(limitedPork, { emergencyMenuAdjust: true }));
+    const report = adjusted.history[0];
+    expect(report.menuSales[0].sold).toBe(5);
+    expect(report.menuSales[1].sold).toBeGreaterThan(normalReport.menuSales[1].sold);
+    expect(report.adjustedSales).toBe(report.menuSales[1].sold - normalReport.menuSales[1].sold);
+    expect(report.customersServed).toBe(ECONOMY.startingStaff * ECONOMY.customersPerStaff);
+    expect(report.revenue).toBeCloseTo(report.menuSales.reduce((sum, sale) => sum + sale.revenue, 0), 5);
+    expect(report.revenue).toBeCloseTo(5 * 14 + report.menuSales[1].sold * 12, 5);
+    expect(adjusted.ingredients.every((item) => item.quantity >= 0)).toBe(true);
+    expect(runBusinessDay({ ...limitedPork, emergencyMenuAdjust: false }).history[0].adjustedSales).toBe(0);
   });
 });
