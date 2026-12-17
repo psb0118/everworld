@@ -2,6 +2,7 @@ import * as THREE from "three";
 import "./style.css";
 import {
   buyIngredient,
+  calculateCookMinutes,
   canPrepareMenu,
   changeStaff,
   createInitialState,
@@ -10,9 +11,11 @@ import {
   estimateCustomerDemand,
   EXPIRY_POLICY,
   getEffectiveMenuPrice,
+  getKitchenEquipment,
   getMenuCost,
   INGREDIENTS,
   isMenuDiscounted,
+  KITCHEN_EQUIPMENT,
   MENU_DEVELOPMENT,
   placeSupplierOrder,
   removeMenu,
@@ -21,6 +24,7 @@ import {
   setExpiryResponse,
   setMenuPrice,
   SUPPLIERS,
+  upgradeKitchen,
   type BusinessState,
   type DailyReport,
   type IngredientId,
@@ -92,6 +96,11 @@ app.innerHTML = `
           <div class="button-pair"><button id="staffDown" aria-label="직원 줄이기">−</button><button id="staffUp" aria-label="직원 늘리기">+</button></div>
           <p class="hint">직원 한 명은 하루 최대 30명의 손님을 응대해. 신규 채용에는 비용이 들어.</p>
         </div>
+        <div class="control-block">
+          <div class="control-label"><span>주방 설비</span><strong id="kitchenValue">-</strong></div>
+          <div class="kitchen-row"><span id="kitchenCapacity">-</span><button id="upgradeKitchen" class="buy-button">-</button></div>
+          <p class="hint">메뉴마다 조리 시간이 있어. 하루 조리 시간 한도를 넘으면 그만큼만 팔 수 있어.</p>
+        </div>
         <button id="openBusiness" class="primary-button">하루 영업 시작</button>
         <p class="hint bottom-hint">메뉴 가격은 손님 수와 메뉴별 판매 비중에 영향을 줘. 재료가 모자란 메뉴는 판매되지 않아.</p>
       </section>
@@ -139,7 +148,7 @@ function renderMenus(): string {
         <div class="menu-info">
           <strong>${name}</strong>
           <small>${escapeHtml(menu.description)}</small>
-          <small>재료 원가 ${money(cost)} · 예상 마진 ${money(effectivePrice - cost)}</small>
+          <small>조리 ${menu.cookMinutes}분 · 재료 원가 ${money(cost)} · 예상 마진 ${money(effectivePrice - cost)}</small>
           ${discounted ? `<span class="discount-tag">임박 재료 ${expiryDiscountPercent}% 할인 · 정가 ${money(menu.price)}</span>` : ""}
           ${available ? "" : '<span class="stock-warning">재료 부족으로 판매 불가</span>'}
         </div>
@@ -243,6 +252,7 @@ function renderReport(report: DailyReport): string {
   ]
     .filter(Boolean)
     .join(" · ");
+  const kitchenLabel = `주방 ${report.kitchenMinutesUsed} / ${report.kitchenMinutesCapacity}분 조리${report.kitchenLimited ? " · 처리량 한도" : ""}`;
   const deliveryLabel = report.deliveredOrders.length
     ? report.deliveredOrders
         .map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품" + ((delivery.delayDays ?? 0) > 0 ? ` (${delivery.delayDays}일 지연)` : ""))
@@ -259,7 +269,7 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small>${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small>${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -287,6 +297,15 @@ function render(): void {
   $("#businessStatus").textContent = state.cash > 0 ? "영업 준비" : "자금 위험";
   $("#staffDown").toggleAttribute("disabled", state.staff <= 1);
   $("#staffUp").toggleAttribute("disabled", state.staff >= 8);
+  const kitchen = getKitchenEquipment(state);
+  const nextKitchen = KITCHEN_EQUIPMENT.find((item) => item.level === kitchen.level + 1);
+  $("#kitchenValue").textContent = kitchen.name;
+  $("#kitchenCapacity").textContent = `하루 조리 ${kitchen.capacityMinutes}분`;
+  const kitchenButton = $<HTMLButtonElement>("#upgradeKitchen");
+  kitchenButton.textContent = nextKitchen
+    ? `${nextKitchen.name} 업그레이드 · ${money(nextKitchen.upgradeCost)}`
+    : "최고 단계 주방";
+  kitchenButton.disabled = !nextKitchen;
 }
 
 function createStoreScene(mount: HTMLElement): () => void {
@@ -384,13 +403,14 @@ function readRecipeDraft(): RecipeRequirement[] {
 }
 
 function updateMenuCostPreview(): void {
-  const cost = readRecipeDraft().reduce(
+  const recipe = readRecipeDraft();
+  const cost = recipe.reduce(
     (total, part) =>
       total + (INGREDIENTS.find((item) => item.id === part.ingredientId)?.unitCost ?? 0) * part.quantity,
     0,
   );
   const label = document.querySelector("#newMenuCost");
-  if (label) label.textContent = `예상 원가 ${money(cost)}`;
+  if (label) label.textContent = `예상 원가 ${money(cost)} · 조리 ${calculateCookMinutes(recipe)}분`;
 }
 
 $("#menuList").addEventListener("click", (event) => {
@@ -509,6 +529,13 @@ $("#ingredientList").addEventListener("click", (event) => {
   const rule = state.autoOrderRules.find((item) => item.ingredientId === ingredientId);
   if (!rule) return;
   state = setAutoOrderRule(state, ingredientId, { reorderPoint: rule.reorderPoint + delta });
+  render();
+});
+
+$("#upgradeKitchen").addEventListener("click", () => {
+  const result = upgradeKitchen(state);
+  state = result.state;
+  if (!result.upgraded) showMessage(result.reason ?? "주방 설비를 업그레이드할 수 없어.");
   render();
 });
 

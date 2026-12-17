@@ -36,6 +36,7 @@ export interface MenuItem {
   description: string;
   price: number;
   popularity: number;
+  cookMinutes: number;
   recipe: RecipeRequirement[];
 }
 
@@ -128,6 +129,9 @@ export interface DailyReport {
   expiredCost: number;
   discountAmount: number;
   adjustedSales: number;
+  kitchenMinutesUsed: number;
+  kitchenMinutesCapacity: number;
+  kitchenLimited: boolean;
   deliveredOrders: DeliveryRecord[];
   autoOrders: AutoOrderRecord[];
   menuSales: MenuSale[];
@@ -146,6 +150,7 @@ export interface BusinessState {
   supplierOrders: SupplierOrder[];
   autoOrderRules: AutoOrderRule[];
   suppliers: SupplierState[];
+  kitchenLevel: number;
   discountExpiring: boolean;
   emergencyMenuAdjust: boolean;
   menus: MenuItem[];
@@ -156,6 +161,13 @@ export interface PurchaseResult {
   state: BusinessState;
   purchased: number;
   cost: number;
+}
+
+export interface KitchenEquipment {
+  level: number;
+  name: string;
+  capacityMinutes: number;
+  upgradeCost: number;
 }
 
 export const ECONOMY = {
@@ -185,6 +197,18 @@ export const EXPIRY_POLICY = {
   soonDays: 1,
 } as const;
 
+export const KITCHEN_EQUIPMENT: readonly KitchenEquipment[] = [
+  { level: 1, name: "기본 주방", capacityMinutes: 900, upgradeCost: 0 },
+  { level: 2, name: "강화 주방", capacityMinutes: 1_260, upgradeCost: 1_200 },
+  { level: 3, name: "자동화 주방", capacityMinutes: 1_800, upgradeCost: 2_500 },
+] as const;
+
+export const COOKING = {
+  baseMinutes: 6,
+  minutesPerRecipeUnit: 3,
+  maxMinutes: 20,
+} as const;
+
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
 export const INGREDIENTS: readonly IngredientDefinition[] = [
   { id: "rice", name: "쌀", unit: "인분", unitCost: 1.2, startingStock: 100, capacity: 200, shelfLifeDays: 30, supplierId: "rice-mill" },
@@ -207,6 +231,7 @@ export const STARTING_MENUS: readonly MenuItem[] = [
     description: "인기 메뉴 · 돼지고기와 채소",
     price: 14,
     popularity: 1.2,
+    cookMinutes: 12,
     recipe: [
       { ingredientId: "rice", quantity: 1 },
       { ingredientId: "pork", quantity: 1 },
@@ -219,6 +244,7 @@ export const STARTING_MENUS: readonly MenuItem[] = [
     description: "든든한 한 끼 · 돼지고기와 채소",
     price: 13,
     popularity: 1.05,
+    cookMinutes: 15,
     recipe: [
       { ingredientId: "rice", quantity: 1 },
       { ingredientId: "pork", quantity: 1 },
@@ -231,6 +257,7 @@ export const STARTING_MENUS: readonly MenuItem[] = [
     description: "담백한 메뉴 · 두부와 채소",
     price: 12,
     popularity: 0.9,
+    cookMinutes: 10,
     recipe: [
       { ingredientId: "rice", quantity: 1 },
       { ingredientId: "tofu", quantity: 1 },
@@ -344,6 +371,7 @@ export function createInitialState(): BusinessState {
       priceMultiplier: 1,
       reliability: supplier.reliability,
     })),
+    kitchenLevel: 1,
     discountExpiring: false,
     emergencyMenuAdjust: false,
     autoOrderRules: INGREDIENTS.map((item) => ({
@@ -374,6 +402,15 @@ function recipeKey(parts: readonly RecipeRequirement[]): string {
     .sort((a, b) => a.ingredientId.localeCompare(b.ingredientId))
     .map((part) => `${part.ingredientId}:${part.quantity}`)
     .join(",");
+}
+
+export function calculateCookMinutes(recipe: readonly RecipeRequirement[]): number {
+  const totalQuantity = recipe.reduce((total, part) => total + part.quantity, 0);
+  return clamp(
+    COOKING.baseMinutes + totalQuantity * COOKING.minutesPerRecipeUnit,
+    COOKING.baseMinutes,
+    COOKING.maxMinutes,
+  );
 }
 
 export function developMenu(
@@ -455,6 +492,7 @@ export function developMenu(
       "개발 메뉴 · " + recipe.map((part) => getIngredientDefinition(part.ingredientId).name).join("·"),
     price: clamp(draft.price, ECONOMY.minimumPrice, ECONOMY.maximumPrice),
     popularity,
+    cookMinutes: calculateCookMinutes(recipe),
     recipe,
   };
   return {
@@ -551,6 +589,29 @@ export function changeStaff(state: BusinessState, delta: number): BusinessState 
   const hiringBill = hires * ECONOMY.hiringCost;
   if (hiringBill > state.cash) return state;
   return { ...state, staff: nextStaff, cash: state.cash - hiringBill };
+}
+
+export function getKitchenEquipment(state: BusinessState): KitchenEquipment {
+  const equipment = KITCHEN_EQUIPMENT.find((item) => item.level === state.kitchenLevel);
+  if (!equipment) throw new Error(`알 수 없는 주방 설비: ${state.kitchenLevel}`);
+  return equipment;
+}
+
+export function getKitchenCapacity(state: BusinessState): number {
+  return getKitchenEquipment(state).capacityMinutes;
+}
+
+export function upgradeKitchen(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
+  const current = getKitchenEquipment(state);
+  const next = KITCHEN_EQUIPMENT.find((item) => item.level === current.level + 1);
+  if (!next) return { state, upgraded: false, reason: "주방 설비가 이미 최고 단계입니다." };
+  if (state.cash < next.upgradeCost) {
+    return { state, upgraded: false, reason: "주방 설비 업그레이드 비용이 부족합니다." };
+  }
+  return {
+    state: { ...state, kitchenLevel: next.level, cash: state.cash - next.upgradeCost },
+    upgraded: true,
+  };
 }
 
 export function buyIngredient(
@@ -773,6 +834,10 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     unitPrice: getEffectiveMenuPrice(workingState, menu),
     discountAmount: 0,
   }));
+  const kitchenMinutesCapacity = getKitchenCapacity(workingState);
+  let remainingCookMinutes = kitchenMinutesCapacity;
+  let kitchenMinutesUsed = 0;
+  let kitchenLimited = false;
   let remainingCapacity = state.staff * ECONOMY.customersPerStaff;
   let revenue = 0;
   let ingredientCost = 0;
@@ -803,11 +868,16 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     discountAmount += saleDiscount;
     customersServed += quantity;
     remainingCapacity -= quantity;
+    const cookTime = quantity * menu.cookMinutes;
+    remainingCookMinutes -= cookTime;
+    kitchenMinutesUsed += cookTime;
   };
 
   state.menus.forEach((menu, index) => {
     const sale = menuSales[index];
-    const sold = Math.max(0, Math.min(sale.wanted, remainingCapacity, maxServingsFromStock(menu)));
+    const beforeKitchen = Math.max(0, Math.min(sale.wanted, remainingCapacity, maxServingsFromStock(menu)));
+    const sold = Math.max(0, Math.min(beforeKitchen, Math.floor(remainingCookMinutes / menu.cookMinutes)));
+    if (sold < beforeKitchen) kitchenLimited = true;
     recordSale(menu, sale, sold);
   });
 
@@ -815,7 +885,9 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     let unmetDemand = menuSales.reduce((sum, sale) => sum + Math.max(0, sale.wanted - sale.sold), 0);
     state.menus.forEach((menu, index) => {
       if (remainingCapacity <= 0 || unmetDemand <= 0) return;
-      const extra = Math.min(unmetDemand, remainingCapacity, maxServingsFromStock(menu));
+      const beforeKitchen = Math.min(unmetDemand, remainingCapacity, maxServingsFromStock(menu));
+      const extra = Math.max(0, Math.min(beforeKitchen, Math.floor(remainingCookMinutes / menu.cookMinutes)));
+      if (extra < beforeKitchen) kitchenLimited = true;
       if (extra <= 0) return;
       recordSale(menu, menuSales[index], extra);
       adjustedSales += extra;
@@ -881,6 +953,9 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     expiredCost,
     discountAmount,
     adjustedSales,
+    kitchenMinutesUsed,
+    kitchenMinutesCapacity,
+    kitchenLimited,
     deliveredOrders,
     autoOrders,
     menuSales,

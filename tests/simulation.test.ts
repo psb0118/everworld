@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buyIngredient,
+  calculateCookMinutes,
   canPrepareMenu,
   changeStaff,
   createInitialState,
@@ -9,9 +10,11 @@ import {
   estimateCustomerDemand,
   EXPIRY_POLICY,
   getEffectiveMenuPrice,
+  getKitchenEquipment,
   getMenuCost,
   INGREDIENTS,
   isMenuDiscounted,
+  KITCHEN_EQUIPMENT,
   MENU_DEVELOPMENT,
   placeSupplierOrder,
   removeMenu,
@@ -20,6 +23,7 @@ import {
   setExpiryResponse,
   setMenuPrice,
   SUPPLIERS,
+  upgradeKitchen,
   type BusinessState,
 } from "../src/simulation";
 
@@ -664,5 +668,106 @@ describe("expiring ingredient discount and emergency menu adjustment", () => {
     expect(report.revenue).toBeCloseTo(5 * 14 + report.menuSales[1].sold * 12, 5);
     expect(adjusted.ingredients.every((item) => item.quantity >= 0)).toBe(true);
     expect(runBusinessDay({ ...limitedPork, emergencyMenuAdjust: false }).history[0].adjustedSales).toBe(0);
+  });
+});
+
+describe("cooking time and kitchen equipment throughput", () => {
+  it("shows cooking time for menus and calculates it for developed menus", () => {
+    const initial = createInitialState();
+    expect(initial.kitchenLevel).toBe(1);
+    expect(initial.menus.map((menu) => menu.cookMinutes)).toEqual([12, 15, 10]);
+    expect(calculateCookMinutes([{ ingredientId: "rice", quantity: 1 }])).toBe(9);
+    expect(
+      calculateCookMinutes([
+        { ingredientId: "rice", quantity: 2 },
+        { ingredientId: "pork", quantity: 2 },
+        { ingredientId: "vegetables", quantity: 2 },
+        { ingredientId: "tofu", quantity: 2 },
+      ]),
+    ).toBe(20);
+    const developed = developMenu(initial, {
+      name: "간단 덮밥",
+      price: 11,
+      recipe: [
+        { ingredientId: "rice", quantity: 1 },
+        { ingredientId: "tofu", quantity: 1 },
+      ],
+    });
+    expect(developed.menu?.cookMinutes).toBe(12);
+  });
+
+  it("limits daily sales by kitchen cooking minutes", () => {
+    const initial = createInitialState();
+    const slowMenu: BusinessState = {
+      ...initial,
+      menus: [{ ...initial.menus[0], cookMinutes: 20 }],
+      ingredientBatches: initial.ingredientBatches.map((batch) => ({ ...batch, quantity: 100 })),
+      ingredients: initial.ingredients.map((item) => ({ ...item, quantity: 100 })),
+    };
+    const capacity = getKitchenEquipment(slowMenu).capacityMinutes;
+    const limitedNext = runBusinessDay(slowMenu);
+    const limitedReport = limitedNext.history[0];
+    expect(limitedReport.customersServed).toBe(Math.floor(capacity / 20));
+    expect(limitedReport.menuSales[0].sold).toBe(Math.floor(capacity / 20));
+    expect(limitedReport.kitchenMinutesUsed).toBe(limitedReport.customersServed * 20);
+    expect(limitedReport.kitchenMinutesCapacity).toBe(capacity);
+    expect(limitedReport.kitchenLimited).toBe(true);
+    expect(limitedNext.ingredients.find((item) => item.id === "pork")?.quantity).toBe(100 - limitedReport.customersServed);
+
+    const fastKitchen: BusinessState = {
+      ...slowMenu,
+      kitchenLevel: KITCHEN_EQUIPMENT[KITCHEN_EQUIPMENT.length - 1].level,
+    };
+    const fastReport = runBusinessDay(fastKitchen).history[0];
+    expect(fastReport.customersServed).toBe(ECONOMY.startingStaff * ECONOMY.customersPerStaff);
+    expect(fastReport.kitchenMinutesUsed).toBe(fastReport.customersServed * 20);
+    expect(fastReport.kitchenLimited).toBe(false);
+  });
+
+  it("keeps kitchen usage within capacity when emergency menu adjustment redirects demand", () => {
+    const initial = createInitialState();
+    const state: BusinessState = {
+      ...initial,
+      menus: [
+        { ...initial.menus[0], cookMinutes: 20 },
+        { ...initial.menus[2], cookMinutes: 10 },
+      ],
+      ingredientBatches: initial.ingredientBatches.map((batch) => ({
+        ...batch,
+        quantity: batch.ingredientId === "pork" ? 5 : 100,
+        expiresOn: 10,
+      })),
+      ingredients: initial.ingredients.map((item) => ({ ...item, quantity: item.id === "pork" ? 5 : 100 })),
+    };
+    const report = runBusinessDay(setExpiryResponse(state, { emergencyMenuAdjust: true })).history[0];
+    expect(report.menuSales[0].sold).toBe(5);
+    expect(report.adjustedSales).toBeGreaterThan(0);
+    expect(report.kitchenMinutesUsed).toBe(
+      report.menuSales.reduce((sum, sale, index) => sum + sale.sold * state.menus[index].cookMinutes, 0),
+    );
+    expect(report.kitchenMinutesUsed).toBeLessThanOrEqual(report.kitchenMinutesCapacity);
+    expect(report.kitchenLimited).toBe(false);
+  });
+
+  it("upgrades kitchen equipment with cash and raises daily capacity", () => {
+    const initial = createInitialState();
+    const levelOne = getKitchenEquipment(initial);
+    expect(levelOne.level).toBe(1);
+    expect(levelOne.capacityMinutes).toBe(900);
+    const first = upgradeKitchen(initial);
+    expect(first.upgraded).toBe(true);
+    expect(first.state.kitchenLevel).toBe(2);
+    expect(first.state.cash).toBe(initial.cash - KITCHEN_EQUIPMENT[1].upgradeCost);
+    expect(getKitchenEquipment(first.state).capacityMinutes).toBeGreaterThan(levelOne.capacityMinutes);
+    const second = upgradeKitchen(first.state);
+    expect(second.upgraded).toBe(true);
+    expect(second.state.kitchenLevel).toBe(3);
+    const maxed = upgradeKitchen(second.state);
+    expect(maxed.upgraded).toBe(false);
+    expect(maxed.state).toBe(second.state);
+    expect(maxed.reason).toContain("최고");
+    const poor = upgradeKitchen({ ...initial, cash: 10 });
+    expect(poor.upgraded).toBe(false);
+    expect(poor.reason).toContain("비용");
   });
 });
