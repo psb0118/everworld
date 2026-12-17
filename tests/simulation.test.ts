@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUSINESS_TYPES,
   buyIngredient,
   calculateCookMinutes,
   calculateReviewRating,
@@ -21,6 +22,7 @@ import {
   FINANCE_POLICY,
   FRANCHISE_POLICY,
   getBrandAverageRating,
+  getBusinessType,
   getCreditLimit,
   getDistrict,
   getEffectiveMenuPrice,
@@ -69,6 +71,7 @@ import {
   setMenuPrice,
   setRoyaltyRate,
   STAFF_POLICY,
+  startBusiness,
   STORE_GRADES,
   SUPPLIERS,
   takeLoan,
@@ -79,6 +82,7 @@ import {
   upgradeLogistics,
   upgradeSeats,
   type BusinessState,
+  type BusinessTypeId,
   type DistrictId,
 } from "../src/simulation";
 
@@ -1777,5 +1781,71 @@ describe("loans, interest, tax, and cash flow management", () => {
     const manual = runBusinessDay({ ...loaned, menus: [] });
     expect(manual.history[0].loanRepayment).toBe(0);
     expect(manual.finance.loan?.principal).toBe(2000);
+  });
+});
+
+describe("industry selection startup system", () => {
+  it("defines industry profiles with valid starting conditions", () => {
+    expect(BUSINESS_TYPES.map((type) => type.name)).toEqual(
+      expect.arrayContaining(["음식점", "카페", "편의점", "마트", "호텔", "공장"]),
+    );
+    expect(new Set(BUSINESS_TYPES.map((type) => type.id)).size).toBe(BUSINESS_TYPES.length);
+    expect(BUSINESS_TYPES.filter((type) => type.playable).map((type) => type.id)).toEqual(["restaurant"]);
+    for (const type of BUSINESS_TYPES) {
+      expect(type.startingCash).toBeGreaterThan(0);
+      expect(type.startingReputation).toBeGreaterThan(0);
+      expect(type.description.length).toBeGreaterThan(0);
+      expect(type.tagline.length).toBeGreaterThan(0);
+      expect(type.highlights.length).toBeGreaterThan(0);
+      expect(DISTRICTS.some((district) => district.id === type.startingDistrictId)).toBe(true);
+    }
+    const restaurant = getBusinessType("restaurant");
+    expect(restaurant.startingCash).toBe(ECONOMY.startingCash);
+    expect(restaurant.startingDistrictId).toBe("station");
+  });
+
+  it("starts only playable industries and rejects unknown or locked ones", () => {
+    const started = startBusiness("restaurant");
+    expect(started.state).not.toBeNull();
+    if (!started.state) throw new Error("restaurant should start");
+    expect(started.state.businessType).toBe("restaurant");
+    expect(started.state.businessName).toBe(getBusinessType("restaurant").defaultName);
+    expect(started.state.cash).toBe(getBusinessType("restaurant").startingCash);
+    expect(started.state.reputation).toBe(getBusinessType("restaurant").startingReputation);
+    expect(started.state.districtId).toBe(getBusinessType("restaurant").startingDistrictId);
+    const unknown = startBusiness("spaceport" as BusinessTypeId);
+    expect(unknown.state).toBeNull();
+    expect(unknown.reason).toContain("알 수 없는");
+    const locked = BUSINESS_TYPES.find((type) => !type.playable);
+    expect(locked).toBeDefined();
+    if (!locked) return;
+    const result = startBusiness(locked.id);
+    expect(result.state).toBeNull();
+    expect(result.reason).toContain(locked.name);
+    expect(result.reason).toContain("준비 중");
+  });
+
+  it("uses the selected industry profile for the initial state", () => {
+    const initial = createInitialState();
+    expect(initial.businessType).toBe("restaurant");
+    expect(initial.businessName).toBe("에버월드 식당");
+    expect(initial.cash).toBe(ECONOMY.startingCash);
+    const cafe = createInitialState("cafe");
+    const definition = getBusinessType("cafe");
+    expect(cafe.businessType).toBe("cafe");
+    expect(cafe.businessName).toBe(definition.defaultName);
+    expect(cafe.cash).toBe(definition.startingCash);
+    expect(cafe.reputation).toBe(definition.startingReputation);
+    expect(cafe.districtId).toBe(definition.startingDistrictId);
+    expect(getBusinessType("hotel").startingCash).toBeGreaterThan(ECONOMY.startingCash);
+  });
+
+  it("keeps the selected industry when opening a second branch", () => {
+    const started = startBusiness("restaurant").state;
+    if (!started) throw new Error("restaurant should start");
+    const opened = openSecondBranch(started, "alley");
+    expect(opened.opened).toBe(true);
+    expect(opened.state.secondBranch?.businessType).toBe("restaurant");
+    expect(opened.state.secondBranch?.businessName).toBe(SECOND_STORE_POLICY.name);
   });
 });

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import "./style.css";
 import {
+  BUSINESS_TYPES,
   buyIngredient,
   calculateCookMinutes,
   canPrepareMenu,
@@ -20,6 +21,7 @@ import {
   FINANCE_POLICY,
   FRANCHISE_POLICY,
   getBrandAverageRating,
+  getBusinessType,
   getCreditLimit,
   getDistrict,
   getFranchiseDailyRevenue,
@@ -65,6 +67,7 @@ import {
   setExpiryResponse,
   setMenuPrice,
   STAFF_POLICY,
+  startBusiness,
   STARTING_DISTRICT_ID,
   STORE_GRADES,
   SUPPLIERS,
@@ -76,6 +79,7 @@ import {
   upgradeLogistics,
   upgradeSeats,
   type BusinessState,
+  type BusinessTypeId,
   type DailyReport,
   type DistrictId,
   type IngredientId,
@@ -86,10 +90,26 @@ const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("앱 컨테이너를 찾을 수 없습니다.");
 
 let state: BusinessState = createInitialState();
+let selectedBusinessType: BusinessTypeId = "restaurant";
 let sceneCleanup: (() => void) | undefined;
 const expiryDiscountPercent = Math.round(EXPIRY_POLICY.discountRate * 100);
 
 app.innerHTML = `
+  <div id="startupScreen" class="startup-screen" role="dialog" aria-modal="true" aria-label="업종 선택 창업">
+    <div class="startup-card">
+      <div>
+        <p class="eyebrow">CHOOSE YOUR BUSINESS</p>
+        <h2>어떤 업종으로 창업할까?</h2>
+        <p class="muted">업종마다 시작 자금과 첫 상권이 달라. 지금은 음식점 운영 모듈을 플레이할 수 있고, 다른 업종은 순차적으로 열려.</p>
+      </div>
+      <div id="startupTypes" class="startup-types"></div>
+      <div id="startupDetail" class="startup-detail"></div>
+      <div class="startup-actions">
+        <small id="startupNotice" class="hint"></small>
+        <button id="startBusiness" class="primary-button">창업 시작</button>
+      </div>
+    </div>
+  </div>
   <header class="topbar">
     <a class="brand" href="#" aria-label="EVERWORLD 홈">EVERWORLD <span>BUSINESS</span></a>
     <div class="top-metrics">
@@ -105,7 +125,7 @@ app.innerHTML = `
         <span class="status-pill" id="businessStatus">영업 준비</span>
       </div>
       <section class="scene-card">
-        <div class="scene-heading"><div><p class="eyebrow">STORE VIEW</p><h2>에버월드 식당</h2></div><span class="scene-caption">나의 첫 번째 매장</span></div>
+        <div class="scene-heading"><div><p class="eyebrow">STORE VIEW</p><h2 id="sceneTitle">에버월드 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
         <div id="storeScene" class="store-scene" aria-label="식당 내부 3D 장면"></div>
         <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>DAY <b id="sceneDay">1</b></span></div>
       </section>
@@ -693,6 +713,8 @@ function renderStaff(): string {
 }
 
 function render(): void {
+  $("#sceneTitle").textContent = state.businessName;
+  $("#businessTypeCaption").textContent = `${getBusinessType(state.businessType).name} · 나의 첫 번째 매장`;
   $("#cashValue").textContent = money(state.cash);
   $("#reputationValue").textContent = `${Math.round(state.reputation)} / 100`;
   const grade = getStoreGrade(state);
@@ -1214,6 +1236,59 @@ $("#openBusiness").addEventListener("click", () => {
   render();
 });
 
+function renderStartup(): void {
+  const types = $<HTMLDivElement>("#startupTypes");
+  types.innerHTML = BUSINESS_TYPES.map((type) => {
+    const selected = type.id === selectedBusinessType;
+    return `
+      <button type="button" class="startup-type${selected ? " selected" : ""}" data-startup-type="${type.id}">
+        <span class="startup-type-top"><strong>${escapeHtml(type.name)}</strong>${type.playable ? '<span class="startup-ready">선택 가능</span>' : '<span class="startup-soon">준비 중</span>'}</span>
+        <small>${escapeHtml(type.tagline)}</small>
+      </button>
+    `;
+  }).join("");
+  const type = getBusinessType(selectedBusinessType);
+  const district = DISTRICTS.find((item) => item.id === type.startingDistrictId);
+  $("#startupDetail").innerHTML = `
+    <h3>${escapeHtml(type.name)}</h3>
+    <p class="hint">${escapeHtml(type.description)}</p>
+    <div class="startup-stats">
+      <div><small>시작 자금</small><strong>${money(type.startingCash)}</strong></div>
+      <div><small>첫 상권</small><strong>${escapeHtml(district?.name ?? type.startingDistrictId)}</strong></div>
+      <div><small>시작 평판</small><strong>${type.startingReputation} / 100</strong></div>
+    </div>
+    <small class="hint">${escapeHtml(type.highlights.join(" · "))}</small>
+  `;
+  const startButton = $<HTMLButtonElement>("#startBusiness");
+  startButton.disabled = !type.playable;
+  startButton.textContent = type.playable ? `${type.name} 창업 시작` : `${type.name} · 준비 중`;
+  $("#startupNotice").textContent = type.playable
+    ? "선택한 업종으로 바로 창업할 수 있어."
+    : "이 업종의 운영 모듈은 다음 단계에서 열려.";
+}
+
+$("#startupTypes").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-startup-type]");
+  const nextType = button?.dataset.startupType as BusinessTypeId | undefined;
+  if (!nextType) return;
+  selectedBusinessType = nextType;
+  renderStartup();
+});
+
+$("#startBusiness").addEventListener("click", () => {
+  const result = startBusiness(selectedBusinessType);
+  if (!result.state) {
+    $("#startupNotice").textContent = result.reason ?? "창업할 수 없어.";
+    return;
+  }
+  state = result.state;
+  $("#startupScreen").classList.add("hidden");
+  render();
+});
+
+renderStartup();
 sceneCleanup = createStoreScene($("#storeScene"));
 window.addEventListener("beforeunload", () => sceneCleanup?.(), { once: true });
 render();

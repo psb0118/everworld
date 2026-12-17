@@ -33,6 +33,21 @@ export interface DistrictDefinition {
   dailyRent: number;
 }
 
+export type BusinessTypeId = "restaurant" | "cafe" | "convenience" | "mart" | "hotel" | "factory";
+
+export interface BusinessTypeDefinition {
+  id: BusinessTypeId;
+  name: string;
+  tagline: string;
+  description: string;
+  defaultName: string;
+  startingCash: number;
+  startingReputation: number;
+  startingDistrictId: DistrictId;
+  highlights: string[];
+  playable: boolean;
+}
+
 export interface IngredientDefinition {
   id: IngredientId;
   name: string;
@@ -208,6 +223,7 @@ export interface DailyReport {
 
 export interface BusinessState {
   businessName: string;
+  businessType: BusinessTypeId;
   day: number;
   cash: number;
   totalRevenue: number;
@@ -357,6 +373,81 @@ export const ECONOMY = {
   taxRate: 0.08,
   purchaseBatch: 20,
 } as const;
+
+export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
+  {
+    id: "restaurant",
+    name: "음식점",
+    tagline: "메뉴·재료·주방을 직접 운영하는 기본 업종",
+    description: "메뉴 가격과 재료, 직원, 시설, 상권을 관리하며 단골 식당을 키워.",
+    defaultName: "에버월드 식당",
+    startingCash: ECONOMY.startingCash,
+    startingReputation: 50,
+    startingDistrictId: "station",
+    highlights: ["메뉴 개발", "식재료·주방 관리", "상권·시설 투자"],
+    playable: true,
+  },
+  {
+    id: "cafe",
+    name: "카페",
+    tagline: "커피와 디저트를 파는 감성 매장",
+    description: "대학가에서 음료와 디저트를 팔며 젊은 손님을 모아.",
+    defaultName: "에버월드 카페",
+    startingCash: 15_000,
+    startingReputation: 50,
+    startingDistrictId: "university",
+    highlights: ["음료 메뉴", "디저트 진열", "테이크아웃"],
+    playable: false,
+  },
+  {
+    id: "convenience",
+    name: "편의점",
+    tagline: "24시간 생활 밀착형 매장",
+    description: "역세권에서 간편식과 생필품을 빠르게 회전시키는 매장을 운영해.",
+    defaultName: "에버월드 편의점",
+    startingCash: 20_000,
+    startingReputation: 48,
+    startingDistrictId: "station",
+    highlights: ["간편식·생필품", "높은 회전율", "24시간 운영"],
+    playable: false,
+  },
+  {
+    id: "mart",
+    name: "마트",
+    tagline: "신선 식품과 생활용품을 함께 파는 동네 마트",
+    description: "골목 상권에서 신선 식품과 생활용품을 넓은 진열대로 판매해.",
+    defaultName: "에버월드 마트",
+    startingCash: 24_000,
+    startingReputation: 46,
+    startingDistrictId: "alley",
+    highlights: ["신선 식품", "생활용품", "넓은 진열대"],
+    playable: false,
+  },
+  {
+    id: "hotel",
+    name: "호텔",
+    tagline: "객실과 서비스를 제공하는 숙박 업종",
+    description: "번화가에서 객실 예약과 서비스 품질을 관리하며 숙박 매출을 만들어.",
+    defaultName: "에버월드 호텔",
+    startingCash: 45_000,
+    startingReputation: 56,
+    startingDistrictId: "downtown",
+    highlights: ["객실 예약", "서비스 품질", "시설 투자"],
+    playable: false,
+  },
+  {
+    id: "factory",
+    name: "공장",
+    tagline: "원자재를 사서 제품을 만들어 납품하는 제조 업종",
+    description: "원자재 구매와 생산 설비, 납품 계약을 관리하며 제조 이익을 만들어.",
+    defaultName: "에버월드 공장",
+    startingCash: 38_000,
+    startingReputation: 44,
+    startingDistrictId: "alley",
+    highlights: ["원자재 조달", "생산 설비", "납품 계약"],
+    playable: false,
+  },
+];
 
 export const MENU_DEVELOPMENT = {
   cost: 600,
@@ -719,7 +810,25 @@ function consumeIngredient(
   }
 }
 
-export function createInitialState(): BusinessState {
+export function getBusinessType(id: BusinessTypeId): BusinessTypeDefinition {
+  const definition = BUSINESS_TYPES.find((item) => item.id === id);
+  if (!definition) throw new Error("업종 정보를 찾을 수 없습니다.");
+  return definition;
+}
+
+export function startBusiness(businessTypeId: BusinessTypeId): { state: BusinessState | null; reason?: string } {
+  const definition = BUSINESS_TYPES.find((item) => item.id === businessTypeId);
+  if (!definition) return { state: null, reason: "알 수 없는 업종입니다." };
+  if (!definition.playable) {
+    return { state: null, reason: `${definition.name} 운영 모듈은 아직 준비 중입니다.` };
+  }
+  return { state: createInitialState(definition.id) };
+}
+
+export function createInitialState(businessType: BusinessTypeId = "restaurant"): BusinessState {
+  const definition = BUSINESS_TYPES.find((item) => item.id === businessType) ?? BUSINESS_TYPES[0];
+  if (!definition) throw new Error("업종 정보를 찾을 수 없습니다.");
+  const startDistrict = DISTRICTS.find((item) => item.id === definition.startingDistrictId);
   const ingredientBatches = INGREDIENTS.map((item) => ({
     id: `initial-${item.id}`,
     ingredientId: item.id,
@@ -738,16 +847,17 @@ export function createInitialState(): BusinessState {
   }));
 
   return {
-    businessName: "에버월드 식당",
+    businessName: definition.defaultName,
+    businessType: definition.id,
     day: 1,
-    cash: ECONOMY.startingCash,
+    cash: definition.startingCash,
     totalRevenue: 0,
     totalNetProfit: 0,
-    reputation: 50,
+    reputation: definition.startingReputation,
     brandReviewCount: 0,
     brandRatingTotal: 0,
     hygiene: HYGIENE_POLICY.starting,
-    districtId: STARTING_DISTRICT_ID,
+    districtId: definition.startingDistrictId,
     staff: ECONOMY.startingStaff,
     employees,
     headquarters: { established: false, logisticsLevel: 0 },
@@ -769,7 +879,10 @@ export function createInitialState(): BusinessState {
     },
     manager: null,
     autoManage: false,
-    competitorPrice: 14,
+    competitorPrice:
+      definition.id === "restaurant" || !startDistrict
+        ? 14
+        : calculateCompetitorPrice(1, startDistrict),
     economyIndex: 1,
     ingredients: summarizeBatches(ingredientBatches),
     ingredientBatches,
@@ -1586,6 +1699,7 @@ function createSecondBranchState(state: BusinessState, district: DistrictDefinit
   return {
     ...base,
     businessName: SECOND_STORE_POLICY.name,
+    businessType: state.businessType,
     day: startDay,
     cash: 0,
     districtId: district.id,
