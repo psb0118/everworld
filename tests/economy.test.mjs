@@ -197,10 +197,10 @@ test('regional specialty follows each settlement\'s resource potential', () => {
 test('workforce balancing protects minimum gatherers when other flexible jobs run out', () => {
   const community = { id: 0 };
   const jobs = [
-    ...Array(9).fill('농부'),
+    ...Array(8).fill('농부'),
     ...Array(2).fill('운반꾼'),
     ...Array(2).fill('채집가'),
-    ...Array(2).fill('기타')
+    ...Array(3).fill('기타')
   ];
   const residents = jobs.map(job => ({ community, job }));
   const setResidentJob = (resident, job) => { resident.job = job; };
@@ -214,5 +214,5 @@ test('workforce balancing protects minimum gatherers when other flexible jobs ru
   const count = job => residents.filter(r => r.job === job).length;
   assert.equal(result.gatherers, 2);
   assert.equal(count('채집가'), 2);
-  assert.ok(count('농부') >= 8);
+  assert.equal(count('농부'), 8);
 });
