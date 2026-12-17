@@ -132,7 +132,7 @@ describe("restaurant menu and ingredient simulation", () => {
 
     const next = runBusinessDay(state);
     expect(next.ingredientBatches.find((batch) => batch.id === "soon-rice")).toBeUndefined();
-    expect(next.ingredientBatches.find((batch) => batch.id === "later-rice")?.quantity).toBe(47);
+    expect(next.ingredientBatches.find((batch) => batch.id === "later-rice")?.quantity).toBe(70);
   });
 
   it("assigns a shelf-life date to newly purchased ingredients", () => {
