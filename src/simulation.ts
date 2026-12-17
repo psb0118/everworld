@@ -7,11 +7,20 @@ export interface IngredientDefinition {
   unitCost: number;
   startingStock: number;
   capacity: number;
+  shelfLifeDays: number;
 }
 
 export interface IngredientStock {
   id: IngredientId;
   quantity: number;
+}
+
+export interface IngredientBatch {
+  id: string;
+  ingredientId: IngredientId;
+  quantity: number;
+  purchasedOn: number;
+  expiresOn: number;
 }
 
 export interface RecipeRequirement {
@@ -51,6 +60,8 @@ export interface DailyReport {
   cashAfter: number;
   reputationAfter: number;
   ingredientStocksAfter: IngredientStock[];
+  expiredIngredients: IngredientStock[];
+  expiredCost: number;
   menuSales: MenuSale[];
 }
 
@@ -63,6 +74,7 @@ export interface BusinessState {
   competitorPrice: number;
   economyIndex: number;
   ingredients: IngredientStock[];
+  ingredientBatches: IngredientBatch[];
   menus: MenuItem[];
   history: DailyReport[];
 }
@@ -90,10 +102,10 @@ export const ECONOMY = {
 
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
 export const INGREDIENTS: readonly IngredientDefinition[] = [
-  { id: "rice", name: "쌀", unit: "인분", unitCost: 1.2, startingStock: 100, capacity: 200 },
-  { id: "pork", name: "돼지고기", unit: "인분", unitCost: 2.1, startingStock: 35, capacity: 120 },
-  { id: "vegetables", name: "채소", unit: "인분", unitCost: 0.8, startingStock: 70, capacity: 160 },
-  { id: "tofu", name: "두부", unit: "인분", unitCost: 1.0, startingStock: 35, capacity: 120 },
+  { id: "rice", name: "쌀", unit: "인분", unitCost: 1.2, startingStock: 100, capacity: 200, shelfLifeDays: 30 },
+  { id: "pork", name: "돼지고기", unit: "인분", unitCost: 2.1, startingStock: 35, capacity: 120, shelfLifeDays: 3 },
+  { id: "vegetables", name: "채소", unit: "인분", unitCost: 0.8, startingStock: 70, capacity: 160, shelfLifeDays: 5 },
+  { id: "tofu", name: "두부", unit: "인분", unitCost: 1.0, startingStock: 35, capacity: 120, shelfLifeDays: 7 },
 ] as const;
 
 export const STARTING_MENUS: readonly MenuItem[] = [
@@ -149,6 +161,20 @@ function getStock(state: BusinessState, id: IngredientId): number {
   return state.ingredients.find((item) => item.id === id)?.quantity ?? 0;
 }
 
+function getBatchStock(batches: readonly IngredientBatch[], id: IngredientId): number {
+  return batches.reduce(
+    (total, batch) => total + (batch.ingredientId === id ? batch.quantity : 0),
+    0,
+  );
+}
+
+function summarizeBatches(batches: readonly IngredientBatch[]): IngredientStock[] {
+  return INGREDIENTS.map((definition) => ({
+    id: definition.id,
+    quantity: getBatchStock(batches, definition.id),
+  }));
+}
+
 function getRecipeCost(menu: MenuItem): number {
   return menu.recipe.reduce(
     (total, requirement) =>
@@ -157,7 +183,37 @@ function getRecipeCost(menu: MenuItem): number {
   );
 }
 
+function consumeIngredient(
+  batches: IngredientBatch[],
+  ingredientId: IngredientId,
+  quantity: number,
+): void {
+  let remaining = quantity;
+  const fifoBatches = batches
+    .filter((batch) => batch.ingredientId === ingredientId && batch.quantity > 0)
+    .sort((a, b) => a.expiresOn - b.expiresOn || a.purchasedOn - b.purchasedOn);
+
+  for (const batch of fifoBatches) {
+    if (remaining <= 0) break;
+    const used = Math.min(batch.quantity, remaining);
+    batch.quantity -= used;
+    remaining -= used;
+  }
+
+  if (remaining > 0) {
+    throw new Error(`식재료 재고가 부족합니다: ${ingredientId}`);
+  }
+}
+
 export function createInitialState(): BusinessState {
+  const ingredientBatches = INGREDIENTS.map((item) => ({
+    id: `initial-${item.id}`,
+    ingredientId: item.id,
+    quantity: item.startingStock,
+    purchasedOn: 1,
+    expiresOn: item.shelfLifeDays,
+  }));
+
   return {
     businessName: "에버월드 식당",
     day: 1,
@@ -166,7 +222,8 @@ export function createInitialState(): BusinessState {
     staff: ECONOMY.startingStaff,
     competitorPrice: 14,
     economyIndex: 1,
-    ingredients: INGREDIENTS.map((item) => ({ id: item.id, quantity: item.startingStock })),
+    ingredients: summarizeBatches(ingredientBatches),
+    ingredientBatches,
     menus: STARTING_MENUS.map((menu) => ({ ...menu, recipe: menu.recipe.map((part) => ({ ...part })) })),
     history: [],
   };
@@ -204,13 +261,21 @@ export function buyIngredient(
   const cost = purchased * definition.unitCost;
   if (purchased === 0) return { state, purchased: 0, cost: 0 };
 
+  const batch: IngredientBatch = {
+    id: `purchase-${state.day}-${ingredientId}-${state.ingredientBatches.length}`,
+    ingredientId,
+    quantity: purchased,
+    purchasedOn: state.day,
+    expiresOn: state.day + definition.shelfLifeDays - 1,
+  };
+  const ingredientBatches = [...state.ingredientBatches, batch];
+
   return {
     state: {
       ...state,
       cash: state.cash - cost,
-      ingredients: state.ingredients.map((item) =>
-        item.id === ingredientId ? { ...item, quantity: item.quantity + purchased } : item,
-      ),
+      ingredientBatches,
+      ingredients: summarizeBatches(ingredientBatches),
     },
     purchased,
     cost,
@@ -222,7 +287,9 @@ export function getMenuCost(menu: MenuItem): number {
 }
 
 export function canPrepareMenu(state: BusinessState, menu: MenuItem): boolean {
-  return menu.recipe.every((requirement) => getStock(state, requirement.ingredientId) >= requirement.quantity);
+  return menu.recipe.every((requirement) =>
+    getStock(state, requirement.ingredientId) >= requirement.quantity,
+  );
 }
 
 export function estimateCustomerDemand(state: BusinessState): number {
@@ -258,7 +325,7 @@ function allocateDemand(state: BusinessState, totalDemand: number): Map<string, 
     allocations.set(menu.id, base);
     return { id: menu.id, fraction: exact - base };
   });
-  let remainder = totalDemand - [...allocations.values()].reduce((sum, value) => sum + value, 0);
+  const remainder = totalDemand - [...allocations.values()].reduce((sum, value) => sum + value, 0);
   fractions.sort((a, b) => b.fraction - a.fraction);
   for (let i = 0; i < remainder; i += 1) {
     const item = fractions[i % fractions.length];
@@ -268,10 +335,24 @@ function allocateDemand(state: BusinessState, totalDemand: number): Map<string, 
 }
 
 export function runBusinessDay(state: BusinessState): BusinessState {
-  const customersWanted = estimateCustomerDemand(state);
+  const expiredBatches = state.ingredientBatches.filter(
+    (batch) => batch.quantity > 0 && batch.expiresOn < state.day,
+  );
+  const expiredIngredients = summarizeBatches(expiredBatches);
+  const expiredCost = expiredBatches.reduce(
+    (total, batch) => total + batch.quantity * getIngredientDefinition(batch.ingredientId).unitCost,
+    0,
+  );
+  const freshBatches = state.ingredientBatches
+    .filter((batch) => batch.expiresOn >= state.day && batch.quantity > 0)
+    .map((batch) => ({ ...batch }));
+  const customersWanted = estimateCustomerDemand({
+    ...state,
+    ingredients: summarizeBatches(freshBatches),
+    ingredientBatches: freshBatches,
+  });
   const demandByMenu = allocateDemand(state, customersWanted);
   let remainingCapacity = state.staff * ECONOMY.customersPerStaff;
-  const nextIngredients = state.ingredients.map((item) => ({ ...item }));
   const menuSales: MenuSale[] = [];
   let revenue = 0;
   let ingredientCost = 0;
@@ -280,7 +361,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   for (const menu of state.menus) {
     const wanted = demandByMenu.get(menu.id) ?? 0;
     const maxFromStock = menu.recipe.reduce((limit, requirement) => {
-      const stock = nextIngredients.find((item) => item.id === requirement.ingredientId)?.quantity ?? 0;
+      const stock = getBatchStock(freshBatches, requirement.ingredientId);
       return Math.min(limit, Math.floor(stock / requirement.quantity));
     }, Number.MAX_SAFE_INTEGER);
     const sold = Math.max(0, Math.min(wanted, remainingCapacity, maxFromStock));
@@ -288,11 +369,9 @@ export function runBusinessDay(state: BusinessState): BusinessState {
 
     if (sold > 0) {
       for (const requirement of menu.recipe) {
-        const definition = getIngredientDefinition(requirement.ingredientId);
         const used = sold * requirement.quantity;
-        const stock = nextIngredients.find((item) => item.id === requirement.ingredientId);
-        if (stock) stock.quantity -= used;
-        menuCost += used * definition.unitCost;
+        consumeIngredient(freshBatches, requirement.ingredientId, used);
+        menuCost += used * getIngredientDefinition(requirement.ingredientId).unitCost;
       }
     }
 
@@ -327,6 +406,8 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   const day = state.day + 1;
   const competitorPrice = clamp(14 + Math.sin(day * 0.22) * 0.8, 12, 16);
   const economyIndex = clamp(1 + Math.sin(day * 0.31) * 0.06, 0.9, 1.1);
+  const ingredientBatches = freshBatches.filter((batch) => batch.quantity > 0);
+  const ingredients = summarizeBatches(ingredientBatches);
   const report: DailyReport = {
     day: state.day,
     customersWanted,
@@ -340,7 +421,9 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     netProfit,
     cashAfter: state.cash + netProfit,
     reputationAfter,
-    ingredientStocksAfter: nextIngredients.map((item) => ({ ...item })),
+    ingredientStocksAfter: ingredients.map((item) => ({ ...item })),
+    expiredIngredients: expiredIngredients.filter((item) => item.quantity > 0),
+    expiredCost,
     menuSales,
   };
 
@@ -349,7 +432,8 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     day,
     cash: state.cash + netProfit,
     reputation: reputationAfter,
-    ingredients: nextIngredients,
+    ingredients,
+    ingredientBatches,
     competitorPrice,
     economyIndex,
     history: [report, ...state.history].slice(0, 14),
