@@ -226,10 +226,12 @@ function tradeLevel(route){return Math.min(3,Math.floor(Math.min(route.a.trade||
 function resourceMarketState(c,key){
  const headcount=residents.filter(r=>r.community===c).length||c.pop||1;
  const buildings=c.structureCount||4;
+ const capacity=key==='food'?100:120;
  let target=36;
  if(key==='food')target=Math.max(36,headcount*7);
  if(key==='wood')target=Math.max(24,headcount*1.5+buildings*2);
  if(key==='stone')target=Math.max(18,headcount*.8+buildings*1.5);
+ target=Math.min(capacity,target);
  const stock=Math.max(0,c[key]||0);
  const price=Math.max(.5,Math.min(2.5,1+(target-stock)/target*1.5));
  return {target,stock,price,shortage:Math.max(0,target-stock),surplus:Math.max(0,stock-target*.75)};
@@ -320,8 +322,9 @@ function updateEconomy(dt){
   const farmers=members.filter(r=>r.job==='농부').length;
   const carriers=members.filter(r=>r.job==='운반꾼').length;
   const gatherers=members.filter(r=>r.job==='채집가').length;
-  const woodGain=Math.min(gatherers*3.2*(c.woodPotential||.5)*yearFraction,Math.max(0,120-c.wood));
-  const stoneGain=Math.min(gatherers*2.1*(c.stonePotential||.5)*yearFraction,Math.max(0,120-c.stone));
+  const incoming=c.tradeIncoming||{food:0,wood:0,stone:0};
+  const woodGain=Math.min(gatherers*3.2*(c.woodPotential||.5)*yearFraction,Math.max(0,120-c.wood-(incoming.wood||0)));
+  const stoneGain=Math.min(gatherers*2.1*(c.stonePotential||.5)*yearFraction,Math.max(0,120-c.stone-(incoming.stone||0)));
   c.wood+=woodGain;c.stone+=stoneGain;
   c.woodProduced=(c.woodProduced||0)+woodGain;c.stoneProduced=(c.stoneProduced||0)+stoneGain;
   const woodUse=Math.min(c.wood,members.length*.32*yearFraction);
@@ -329,7 +332,7 @@ function updateEconomy(dt){
   const harvest=Math.max(0,(farmers*seasonYield*1.2+c.agri*.45)/4)*fraction;
   c.produced=(c.produced||0)+harvest;
   c.fieldFood=(c.fieldFood||0)+harvest;
-  const moved=Math.min(c.fieldFood,((carriers*4.8+farmers*.2)/4)*fraction);
+  const moved=Math.min(c.fieldFood,((carriers*4.8+farmers*.2)/4)*fraction,Math.max(0,100-c.food-(incoming.food||0)));
   c.fieldFood-=moved;
   c.transported=(c.transported||0)+moved;
   c.food=Math.min(100,c.food+moved);
