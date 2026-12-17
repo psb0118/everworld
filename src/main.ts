@@ -234,20 +234,13 @@ function createStoreScene(mount: HTMLElement): () => void {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
+    renderer.render(scene, camera);
   };
   const observer = new ResizeObserver(resize);
   observer.observe(mount);
   resize();
 
-  let frameId = 0;
-  const animate = (): void => {
-    frameId = window.requestAnimationFrame(animate);
-    renderer.render(scene, camera);
-  };
-  animate();
-
   return () => {
-    window.cancelAnimationFrame(frameId);
     observer.disconnect();
     for (const geometry of geometries) geometry.dispose();
     for (const material of materials) material.dispose();
