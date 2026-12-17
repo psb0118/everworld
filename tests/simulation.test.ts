@@ -8,6 +8,7 @@ import {
   estimateCustomerDemand,
   getMenuCost,
   INGREDIENTS,
+  placeSupplierOrder,
   runBusinessDay,
   setMenuPrice,
 } from "../src/simulation";
@@ -157,4 +158,40 @@ describe("restaurant menu and ingredient simulation", () => {
     );
   });
 
+  it("reserves storage and pays for supplier orders when they are placed", () => {
+    const initial = createInitialState();
+    const first = placeSupplierOrder(initial, "pork", 100);
+    expect(first.order?.quantity).toBe(85);
+    expect(first.state.cash).toBeCloseTo(initial.cash - 85 * 2.25);
+    const second = placeSupplierOrder(first.state, "pork", 20);
+    expect(second.order).toBeNull();
+    expect(second.reason).toContain("창고 공간");
+  });
+
+  it("delivers supplier orders on their scheduled arrival day", () => {
+    const initial = createInitialState();
+    const placed = placeSupplierOrder(initial, "rice", 20);
+    expect(placed.order?.arrivesOn).toBe(initial.day + 1);
+    const firstDay = runBusinessDay(placed.state);
+    expect(firstDay.history[0].deliveredOrders).toHaveLength(0);
+    const secondDay = runBusinessDay(firstDay);
+    expect(secondDay.history[0].deliveredOrders).toEqual([{
+      orderId: placed.order!.id,
+      supplierName: "동네 정미소",
+      ingredientId: "rice",
+      quantity: 20,
+    }]);
+    expect(secondDay.supplierOrders.find((order) => order.id === placed.order!.id)?.status).toBe("delivered");
+    expect(secondDay.ingredients.find((item) => item.id === "rice")!.quantity).toBeGreaterThan(100);
+  });
+
+  it("does not charge cash again when a prepaid supplier order arrives", () => {
+    const initial = createInitialState();
+    const placed = placeSupplierOrder(initial, "rice", 20);
+    const afterDelivery = runBusinessDay(runBusinessDay(placed.state));
+    const report = afterDelivery.history[0];
+    expect(afterDelivery.cash).toBe(
+      placed.state.cash + report.revenue - report.wages - report.rent - report.utilities - report.tax,
+    );
+  });
 });
