@@ -210,7 +210,7 @@ function updateFacilities(c){
  };
  const members=residents.filter(r=>r.community===c);
  const farmers=members.filter(r=>r.job==='농부').length;
- const homesNeeded=Math.max(3,Math.ceil(members.length/4));
+ const homesNeeded=Math.max(3,Math.ceil((members.length+1)/4));
  while(c.facilities.home<homesNeeded&&c.structureCount<facilitySlots.length+4){if(!add('home','주거지'))break;}
  const farmsNeeded=Math.max(1,Math.floor(Math.max(0,farmers-2)/3)+1+(c.agri>=3?1:0));
  while(c.facilities.farm<farmsNeeded&&c.structureCount<facilitySlots.length+4){if(!add('farm','농경지'))break;}
@@ -355,7 +355,7 @@ function completeYear(){
   c.prosperity=Math.max(0,Math.min(100,c.prosperity+(c.food>40?.45:-.7)+c.trade*.12));
   if(c.food>58&&c.health>62&&year%3===0){
    const count=residents.filter(r=>r.community===c).length;
-   if(count<Math.max(8,Math.floor(c.food/3))&&count<45){addResident(c,count);c.pop=count+1;}
+   if(count<(c.facilities.home||0)*4&&count<Math.max(8,Math.floor(c.food/3))&&count<45){addResident(c,count);c.pop=count+1;}
   }
   rebalanceWorkforce(c);
   const headcount=residents.filter(r=>r.community===c).length;
