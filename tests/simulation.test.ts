@@ -9,10 +9,13 @@ import {
   createInitialState,
   developMenu,
   dismissEmployee,
+  DISTRICT_POLICY,
+  DISTRICTS,
   ECONOMY,
   estimateCustomerDemand,
   estimateWaitMinutes,
   EXPIRY_POLICY,
+  getDistrict,
   getEffectiveMenuPrice,
   getKitchenCapacity,
   getKitchenEquipment,
@@ -26,6 +29,7 @@ import {
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
   MENU_DEVELOPMENT,
+  moveDistrict,
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
@@ -38,6 +42,7 @@ import {
   trainEmployee,
   upgradeKitchen,
   type BusinessState,
+  type DistrictId,
 } from "../src/simulation";
 
 describe("restaurant menu and ingredient simulation", () => {
@@ -1000,5 +1005,56 @@ describe("hygiene, service, wait time, and customer reviews", () => {
     const hired = hireEmployee(initial, "service");
     expect(getServiceCapacity(hired.state)).toBeGreaterThan(getServiceCapacity(initial));
     expect(estimateWaitMinutes(hired.state)).toBeLessThan(estimateWaitMinutes(initial));
+  });
+});
+
+describe("commercial districts", () => {
+  it("starts in the neutral station district and defines districts with distinct traits", () => {
+    const state = createInitialState();
+    expect(state.districtId).toBe("station");
+    expect(DISTRICTS.length).toBeGreaterThanOrEqual(3);
+    const district = getDistrict(state);
+    expect(district.id).toBe("station");
+    expect(district.dailyRent).toBe(180);
+    expect(new Set(DISTRICTS.map((item) => item.dailyRent)).size).toBe(DISTRICTS.length);
+    const report = runBusinessDay({ ...state, menus: [] }).history[0];
+    expect(report.rent).toBe(180);
+  });
+
+  it("changes demand, competitor prices, and rent by district", () => {
+    const state = createInitialState();
+    const baseDemand = estimateCustomerDemand(state);
+    const alley = moveDistrict(state, "alley").state;
+    const university = moveDistrict(state, "university").state;
+    const downtown = moveDistrict(state, "downtown").state;
+    expect(estimateCustomerDemand(alley)).toBeLessThan(baseDemand);
+    expect(estimateCustomerDemand(university)).toBeGreaterThan(baseDemand);
+    expect(estimateCustomerDemand(downtown)).toBeGreaterThan(estimateCustomerDemand(university));
+    expect(alley.competitorPrice).toBeLessThan(state.competitorPrice);
+    expect(university.competitorPrice).toBeGreaterThan(state.competitorPrice);
+    expect(downtown.competitorPrice).toBeGreaterThan(university.competitorPrice);
+
+    const stationNext = runBusinessDay({ ...state, menus: [] });
+    const downtownNext = runBusinessDay({ ...downtown, menus: [] });
+    expect(downtownNext.history[0].rent).toBe(330);
+    expect(downtownNext.competitorPrice).toBeGreaterThan(stationNext.competitorPrice);
+    expect(downtown.cash).toBe(state.cash - DISTRICT_POLICY.movingCost);
+  });
+
+  it("moves districts with a fee and rejects invalid moves", () => {
+    const state = createInitialState();
+    const moved = moveDistrict(state, "university");
+    expect(moved.moved).toBe(true);
+    expect(moved.state.districtId).toBe("university");
+    expect(moved.state.cash).toBe(state.cash - DISTRICT_POLICY.movingCost);
+    const same = moveDistrict(state, "station");
+    expect(same.moved).toBe(false);
+    expect(same.reason).toContain("이미");
+    const invalid = moveDistrict(state, "moon" as DistrictId);
+    expect(invalid.moved).toBe(false);
+    expect(invalid.reason).toContain("알 수 없는");
+    const poor = moveDistrict({ ...state, cash: 10 }, "downtown");
+    expect(poor.moved).toBe(false);
+    expect(poor.reason).toContain("비용");
   });
 });

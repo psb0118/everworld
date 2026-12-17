@@ -21,6 +21,18 @@ export interface Employee {
   satisfaction: number;
 }
 
+export type DistrictId = "alley" | "station" | "university" | "downtown";
+
+export interface DistrictDefinition {
+  id: DistrictId;
+  name: string;
+  description: string;
+  footTraffic: number;
+  spendingPower: number;
+  competition: number;
+  dailyRent: number;
+}
+
 export interface IngredientDefinition {
   id: IngredientId;
   name: string;
@@ -174,6 +186,7 @@ export interface BusinessState {
   cash: number;
   reputation: number;
   hygiene: number;
+  districtId: DistrictId;
   staff: number;
   employees: Employee[];
   competitorPrice: number;
@@ -278,6 +291,51 @@ export const SERVICE_POLICY = {
   hygieneWeight: 0.3,
   serviceWeight: 0.4,
   waitWeight: 0.3,
+} as const;
+
+export const DISTRICTS: readonly DistrictDefinition[] = [
+  {
+    id: "alley",
+    name: "주택가 골목",
+    description: "임대료가 싸고 경쟁이 적지만 유동 인구가 적어.",
+    footTraffic: 0.78,
+    spendingPower: 0.9,
+    competition: 0.8,
+    dailyRent: 120,
+  },
+  {
+    id: "station",
+    name: "역세권 상권",
+    description: "유동 인구와 임대료가 무난한 기본 상권이야.",
+    footTraffic: 1,
+    spendingPower: 1,
+    competition: 1,
+    dailyRent: 180,
+  },
+  {
+    id: "university",
+    name: "대학가 상권",
+    description: "젊은 손님이 많고 경쟁이 세지만 임대료가 조금 비싸.",
+    footTraffic: 1.18,
+    spendingPower: 1.08,
+    competition: 1.12,
+    dailyRent: 240,
+  },
+  {
+    id: "downtown",
+    name: "번화가 중심가",
+    description: "유동 인구와 소비력이 가장 크지만 임대료와 경쟁도 가장 세.",
+    footTraffic: 1.32,
+    spendingPower: 1.25,
+    competition: 1.3,
+    dailyRent: 330,
+  },
+] as const;
+
+export const STARTING_DISTRICT_ID: DistrictId = "station";
+
+export const DISTRICT_POLICY = {
+  movingCost: 800,
 } as const;
 
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
@@ -464,6 +522,7 @@ export function createInitialState(): BusinessState {
     cash: ECONOMY.startingCash,
     reputation: 50,
     hygiene: HYGIENE_POLICY.starting,
+    districtId: STARTING_DISTRICT_ID,
     staff: ECONOMY.startingStaff,
     employees,
     competitorPrice: 14,
@@ -852,6 +911,38 @@ export function cleanStore(state: BusinessState): { state: BusinessState; cleane
   };
 }
 
+export function getDistrict(state: BusinessState): DistrictDefinition {
+  const district = DISTRICTS.find((item) => item.id === state.districtId);
+  if (!district) throw new Error(`알 수 없는 상권: ${state.districtId}`);
+  return district;
+}
+
+function calculateCompetitorPrice(day: number, district: DistrictDefinition): number {
+  const basePrice = clamp(14 + Math.sin(day * 0.22) * 0.8, 12, 16);
+  return Math.round(clamp(basePrice * district.spendingPower, 8, 30) * 100) / 100;
+}
+
+export function moveDistrict(
+  state: BusinessState,
+  districtId: DistrictId,
+): { state: BusinessState; moved: boolean; reason?: string } {
+  const district = DISTRICTS.find((item) => item.id === districtId);
+  if (!district) return { state, moved: false, reason: "알 수 없는 상권입니다." };
+  if (district.id === state.districtId) return { state, moved: false, reason: "이미 이 상권에 있어." };
+  if (state.cash < DISTRICT_POLICY.movingCost) {
+    return { state, moved: false, reason: "상권 이전 비용이 부족합니다." };
+  }
+  return {
+    state: {
+      ...state,
+      cash: state.cash - DISTRICT_POLICY.movingCost,
+      districtId: district.id,
+      competitorPrice: calculateCompetitorPrice(state.day, district),
+    },
+    moved: true,
+  };
+}
+
 export function getKitchenEquipment(state: BusinessState): KitchenEquipment {
   const equipment = KITCHEN_EQUIPMENT.find((item) => item.level === state.kitchenLevel);
   if (!equipment) throw new Error(`알 수 없는 주방 설비: ${state.kitchenLevel}`);
@@ -985,7 +1076,9 @@ export function estimateCustomerDemand(state: BusinessState): number {
   const totalPopularity = state.menus.reduce((sum, menu) => sum + menu.popularity, 0);
   if (totalPopularity <= 0) return 0;
   const totalWeight = state.menus.reduce((sum, menu) => sum + getMenuDemandWeight(state, menu), 0);
-  const weightedPriceFactor = totalWeight / totalPopularity;
+  const district = getDistrict(state);
+  const trafficFactor = district.footTraffic / district.competition;
+  const weightedPriceFactor = (totalWeight / totalPopularity) * trafficFactor;
   const reputationFactor = 0.65 + state.reputation / 125;
   return Math.max(
     0,
@@ -1207,7 +1300,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   }
 
   const wages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
-  const rent = ECONOMY.dailyRent;
+  const rent = getDistrict(workingState).dailyRent;
   const utilities = ECONOMY.dailyUtilities;
   // 식재료 구매 시 현금은 이미 차감된다. 따라서 손익에는 사용·폐기 원가를 반영하되,
   // 현금 흐름에서는 같은 재료비를 다시 차감하지 않는다.
@@ -1234,7 +1327,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   reputationAfter = clamp(Math.round(reputationAfter * 10) / 10, 0, 100);
 
   const day = state.day + 1;
-  const competitorPrice = clamp(14 + Math.sin(day * 0.22) * 0.8, 12, 16);
+  const competitorPrice = calculateCompetitorPrice(day, getDistrict(workingState));
   const economyIndex = clamp(1 + Math.sin(day * 0.31) * 0.06, 0.9, 1.1);
   const reliabilityBySupplier = new Map<SupplierId, number>(
     state.suppliers.map((item) => [item.supplierId, item.reliability]),

@@ -8,10 +8,13 @@ import {
   createInitialState,
   developMenu,
   dismissEmployee,
+  DISTRICT_POLICY,
+  DISTRICTS,
   ECONOMY,
   estimateCustomerDemand,
   estimateWaitMinutes,
   EXPIRY_POLICY,
+  getDistrict,
   getEffectiveMenuPrice,
   getKitchenCapacity,
   getKitchenEquipment,
@@ -24,6 +27,7 @@ import {
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
   MENU_DEVELOPMENT,
+  moveDistrict,
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
@@ -37,6 +41,7 @@ import {
   upgradeKitchen,
   type BusinessState,
   type DailyReport,
+  type DistrictId,
   type IngredientId,
   type RecipeRequirement,
 } from "./simulation";
@@ -132,6 +137,16 @@ app.innerHTML = `
         <div class="market-row"><span>서비스 점수</span><strong id="serviceValue">-</strong></div>
         <div class="market-row"><span>예상 대기 시간</span><strong id="waitValue">-</strong></div>
         <p class="hint">경기와 경쟁 업체 가격은 날짜에 따라 조금씩 변해. 위생·서비스·대기 시간은 리뷰 평점에 반영돼.</p>
+        <div class="section-heading district-heading"><div><p class="eyebrow">DISTRICTS</p><h2>상권 선택</h2></div><span class="live-dot" id="districtName">-</span></div>
+        <p id="districtDescription" class="hint district-desc">-</p>
+        <div class="district-stats">
+          <div><small>유동 인구</small><strong id="districtTraffic">-</strong></div>
+          <div><small>소비력</small><strong id="districtSpending">-</strong></div>
+          <div><small>경쟁 강도</small><strong id="districtCompetition">-</strong></div>
+          <div><small>임대료</small><strong id="districtRent">-</strong></div>
+        </div>
+        <div id="districtList" class="district-list"></div>
+        <p class="hint">상권을 옮기면 이전 비용 ${money(DISTRICT_POLICY.movingCost)}이 들어. 상권마다 유동 인구·소비력·경쟁 강도·임대료가 달라.</p>
       </section>
     </aside>
   </main>
@@ -301,6 +316,23 @@ function renderReport(report: DailyReport): string {
   `;
 }
 
+function renderDistricts(): string {
+  return DISTRICTS.map((district) => {
+    const current = district.id === state.districtId;
+    const name = escapeHtml(district.name);
+    return `
+      <article class="district-card ${current ? "current" : ""}">
+        <div class="district-top">
+          <strong>${name}${current ? '<span class="current-tag">현재</span>' : ""}</strong>
+          <button class="buy-button" data-move-district="${district.id}" ${current ? "disabled" : ""}>이전 ${money(DISTRICT_POLICY.movingCost)}</button>
+        </div>
+        <small>${escapeHtml(district.description)}</small>
+        <small>유동 ${district.footTraffic.toFixed(2)}× · 소비력 ${district.spendingPower.toFixed(2)}× · 경쟁 ${district.competition.toFixed(2)}× · 임대 ${money(district.dailyRent)}</small>
+      </article>
+    `;
+  }).join("");
+}
+
 function renderStaff(): string {
   return state.employees.map((employee) => {
     const role = getStaffRole(employee.role);
@@ -350,6 +382,14 @@ function render(): void {
   $("#waitValue").textContent = `약 ${estimateWaitMinutes(state)}분`;
   $("#hygieneControlValue").textContent = `${state.hygiene.toFixed(1)} / 100`;
   $<HTMLButtonElement>("#cleanStore").disabled = state.hygiene >= 100;
+  const district = getDistrict(state);
+  $("#districtName").textContent = district.name;
+  $("#districtDescription").textContent = district.description;
+  $("#districtTraffic").textContent = `${district.footTraffic.toFixed(2)}×`;
+  $("#districtSpending").textContent = `${district.spendingPower.toFixed(2)}×`;
+  $("#districtCompetition").textContent = `${district.competition.toFixed(2)}×`;
+  $("#districtRent").textContent = `${money(district.dailyRent)} / 일`;
+  $("#districtList").innerHTML = renderDistricts();
   $("#menuCount").textContent = `${state.menus.length}개 메뉴`;
   $("#menuList").innerHTML = renderMenus();
   $("#ingredientList").innerHTML = renderIngredients();
@@ -598,6 +638,19 @@ $("#upgradeKitchen").addEventListener("click", () => {
   const result = upgradeKitchen(state);
   state = result.state;
   if (!result.upgraded) showMessage(result.reason ?? "주방 설비를 업그레이드할 수 없어.");
+  render();
+});
+
+$("#districtList").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-move-district]");
+  if (!button) return;
+  const districtId = button.dataset.moveDistrict as DistrictId | undefined;
+  if (!districtId) return;
+  const result = moveDistrict(state, districtId);
+  state = result.state;
+  if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어.");
   render();
 });
 
