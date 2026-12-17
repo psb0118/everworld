@@ -66,6 +66,27 @@ export interface DeliveryRecord {
   quantity: number;
 }
 
+export interface AutoOrderRecord {
+  orderId: string;
+  supplierName: string;
+  ingredientId: IngredientId;
+  quantity: number;
+  arrivesOn: number;
+}
+
+export interface AutoOrderRule {
+  ingredientId: IngredientId;
+  enabled: boolean;
+  reorderPoint: number;
+  orderQuantity: number;
+}
+
+export interface MenuDraft {
+  name: string;
+  price: number;
+  recipe: RecipeRequirement[];
+}
+
 export interface MenuSale {
   menuId: string;
   menuName: string;
@@ -92,6 +113,7 @@ export interface DailyReport {
   expiredIngredients: IngredientStock[];
   expiredCost: number;
   deliveredOrders: DeliveryRecord[];
+  autoOrders: AutoOrderRecord[];
   menuSales: MenuSale[];
 }
 
@@ -106,6 +128,7 @@ export interface BusinessState {
   ingredients: IngredientStock[];
   ingredientBatches: IngredientBatch[];
   supplierOrders: SupplierOrder[];
+  autoOrderRules: AutoOrderRule[];
   menus: MenuItem[];
   history: DailyReport[];
 }
@@ -129,6 +152,13 @@ export const ECONOMY = {
   hiringCost: 250,
   taxRate: 0.08,
   purchaseBatch: 20,
+} as const;
+
+export const MENU_DEVELOPMENT = {
+  cost: 600,
+  maxMenus: 6,
+  maxRecipeQuantity: 2,
+  nameMaxLength: 16,
 } as const;
 
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
@@ -263,6 +293,12 @@ export function createInitialState(): BusinessState {
     ingredients: summarizeBatches(ingredientBatches),
     ingredientBatches,
     supplierOrders: [],
+    autoOrderRules: INGREDIENTS.map((item) => ({
+      ingredientId: item.id,
+      enabled: false,
+      reorderPoint: Math.min(item.capacity, Math.max(10, Math.round((item.capacity * 0.15) / 5) * 5)),
+      orderQuantity: ECONOMY.purchaseBatch,
+    })),
     menus: STARTING_MENUS.map((menu) => ({ ...menu, recipe: menu.recipe.map((part) => ({ ...part })) })),
     history: [],
   };
@@ -276,6 +312,145 @@ export function setMenuPrice(state: BusinessState, menuId: string, price: number
       menu.id === menuId
         ? { ...menu, price: clamp(price, ECONOMY.minimumPrice, ECONOMY.maximumPrice) }
         : menu,
+    ),
+  };
+}
+
+function recipeKey(parts: readonly RecipeRequirement[]): string {
+  return [...parts]
+    .sort((a, b) => a.ingredientId.localeCompare(b.ingredientId))
+    .map((part) => `${part.ingredientId}:${part.quantity}`)
+    .join(",");
+}
+
+export function developMenu(
+  state: BusinessState,
+  draft: MenuDraft,
+): { state: BusinessState; menu: MenuItem | null; reason?: string } {
+  if (state.menus.length >= MENU_DEVELOPMENT.maxMenus) {
+    return { state, menu: null, reason: `메뉴는 최대 ${MENU_DEVELOPMENT.maxMenus}개까지 운영할 수 있습니다.` };
+  }
+  const name = typeof draft?.name === "string" ? draft.name.trim() : "";
+  if (!name) return { state, menu: null, reason: "메뉴 이름을 입력해 주세요." };
+  if (name.length > MENU_DEVELOPMENT.nameMaxLength) {
+    return { state, menu: null, reason: `메뉴 이름은 ${MENU_DEVELOPMENT.nameMaxLength}자 이하로 입력해 주세요.` };
+  }
+  if (state.menus.some((menu) => menu.name === name)) {
+    return { state, menu: null, reason: "이미 같은 이름의 메뉴가 있습니다." };
+  }
+  if (!Number.isFinite(draft.price) || draft.price <= 0) {
+    return { state, menu: null, reason: "메뉴 가격이 올바르지 않습니다." };
+  }
+  if (state.cash < MENU_DEVELOPMENT.cost) {
+    return { state, menu: null, reason: "메뉴 개발비가 부족합니다." };
+  }
+  const requested = Array.isArray(draft.recipe) ? draft.recipe : [];
+  const quantities = new Map<IngredientId, number>();
+  for (const part of requested) {
+    if (!part || !INGREDIENTS.some((item) => item.id === part.ingredientId)) {
+      return { state, menu: null, reason: "알 수 없는 재료가 포함되어 있습니다." };
+    }
+    if (
+      !Number.isFinite(part.quantity) ||
+      !Number.isInteger(part.quantity) ||
+      part.quantity < 1 ||
+      part.quantity > MENU_DEVELOPMENT.maxRecipeQuantity
+    ) {
+      return {
+        state,
+        menu: null,
+        reason: `재료 수량은 1~${MENU_DEVELOPMENT.maxRecipeQuantity} 사이의 정수로 입력해 주세요.`,
+      };
+    }
+    const merged = (quantities.get(part.ingredientId) ?? 0) + part.quantity;
+    if (merged > MENU_DEVELOPMENT.maxRecipeQuantity) {
+      return {
+        state,
+        menu: null,
+        reason: `재료 수량은 1~${MENU_DEVELOPMENT.maxRecipeQuantity} 사이의 정수로 입력해 주세요.`,
+      };
+    }
+    quantities.set(part.ingredientId, merged);
+  }
+  if (quantities.size === 0) return { state, menu: null, reason: "재료를 하나 이상 선택해 주세요." };
+
+  const recipe: RecipeRequirement[] = [...quantities.entries()].map(([ingredientId, quantity]) => ({
+    ingredientId,
+    quantity,
+  }));
+  const recipeCost = recipe.reduce(
+    (total, part) => total + getIngredientDefinition(part.ingredientId).unitCost * part.quantity,
+    0,
+  );
+  const totalQuantity = recipe.reduce((total, part) => total + part.quantity, 0);
+  let popularity =
+    0.7 + recipe.length * 0.08 + Math.min(totalQuantity, 4) * 0.03 + (recipeCost >= 5 ? 0.08 : 0);
+  const key = recipeKey(recipe);
+  if (state.menus.some((menu) => recipeKey(menu.recipe) === key)) popularity -= 0.2;
+  popularity = clamp(Math.round(popularity * 100) / 100, 0.6, 1.25);
+
+  let sequence = state.menus.length + 1;
+  let id = `custom-${state.day}-${sequence}`;
+  while (state.menus.some((menu) => menu.id === id)) {
+    sequence += 1;
+    id = `custom-${state.day}-${sequence}`;
+  }
+  const menu: MenuItem = {
+    id,
+    name,
+    description:
+      "개발 메뉴 · " + recipe.map((part) => getIngredientDefinition(part.ingredientId).name).join("·"),
+    price: clamp(draft.price, ECONOMY.minimumPrice, ECONOMY.maximumPrice),
+    popularity,
+    recipe,
+  };
+  return {
+    state: { ...state, cash: state.cash - MENU_DEVELOPMENT.cost, menus: [...state.menus, menu] },
+    menu,
+  };
+}
+
+export function removeMenu(
+  state: BusinessState,
+  menuId: string,
+): { state: BusinessState; removed: boolean; reason?: string } {
+  if (!state.menus.some((menu) => menu.id === menuId)) {
+    return { state, removed: false, reason: "메뉴를 찾을 수 없습니다." };
+  }
+  if (state.menus.length <= 1) {
+    return { state, removed: false, reason: "메뉴는 최소 한 개는 남아야 합니다." };
+  }
+  return { state: { ...state, menus: state.menus.filter((menu) => menu.id !== menuId) }, removed: true };
+}
+
+export function setAutoOrderRule(
+  state: BusinessState,
+  ingredientId: IngredientId,
+  patch: Partial<Pick<AutoOrderRule, "enabled" | "reorderPoint" | "orderQuantity">>,
+): BusinessState {
+  const definition = INGREDIENTS.find((item) => item.id === ingredientId);
+  if (!definition) return state;
+  const current = state.autoOrderRules.find((rule) => rule.ingredientId === ingredientId);
+  if (!current) return state;
+  let enabled = current.enabled;
+  if (patch.enabled !== undefined) {
+    if (typeof patch.enabled !== "boolean") return state;
+    enabled = patch.enabled;
+  }
+  let reorderPoint = current.reorderPoint;
+  if (patch.reorderPoint !== undefined) {
+    if (!Number.isFinite(patch.reorderPoint)) return state;
+    reorderPoint = clamp(Math.floor(patch.reorderPoint), 0, definition.capacity);
+  }
+  let orderQuantity = current.orderQuantity;
+  if (patch.orderQuantity !== undefined) {
+    if (!Number.isFinite(patch.orderQuantity)) return state;
+    orderQuantity = clamp(Math.floor(patch.orderQuantity), 1, definition.capacity);
+  }
+  return {
+    ...state,
+    autoOrderRules: state.autoOrderRules.map((rule) =>
+      rule.ingredientId === ingredientId ? { ...rule, enabled, reorderPoint, orderQuantity } : rule,
     ),
   };
 }
@@ -462,6 +637,32 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       ? { ...order, status: "delivered" as const }
       : order,
   );
+  let workingState: BusinessState = {
+    ...state,
+    ingredients: summarizeBatches(freshBatches),
+    ingredientBatches: freshBatches,
+    supplierOrders,
+  };
+  const autoOrders: AutoOrderRecord[] = [];
+  for (const rule of workingState.autoOrderRules) {
+    if (!rule.enabled) continue;
+    const stock = getStock(workingState, rule.ingredientId);
+    const incoming = workingState.supplierOrders
+      .filter((order) => order.ingredientId === rule.ingredientId && order.status === "pending")
+      .reduce((sum, order) => sum + order.quantity, 0);
+    if (stock + incoming > rule.reorderPoint) continue;
+    const placed = placeSupplierOrder(workingState, rule.ingredientId, rule.orderQuantity);
+    if (!placed.order) continue;
+    workingState = placed.state;
+    const supplier = SUPPLIERS.find((item) => item.id === placed.order!.supplierId);
+    autoOrders.push({
+      orderId: placed.order.id,
+      supplierName: supplier?.name ?? "공급업체",
+      ingredientId: placed.order.ingredientId,
+      quantity: placed.order.quantity,
+      arrivesOn: placed.order.arrivesOn,
+    });
+  }
   const customersWanted = estimateCustomerDemand({
     ...state,
     ingredients: summarizeBatches(freshBatches),
@@ -538,23 +739,24 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     utilities,
     tax,
     netProfit,
-    cashAfter: state.cash + cashFlow,
+    cashAfter: workingState.cash + cashFlow,
     reputationAfter,
     ingredientStocksAfter: ingredients.map((item) => ({ ...item })),
     expiredIngredients: expiredIngredients.filter((item) => item.quantity > 0),
     expiredCost,
     deliveredOrders,
+    autoOrders,
     menuSales,
   };
 
   return {
     ...state,
     day,
-    cash: state.cash + cashFlow,
+    cash: workingState.cash + cashFlow,
     reputation: reputationAfter,
     ingredients,
     ingredientBatches,
-    supplierOrders,
+    supplierOrders: workingState.supplierOrders,
     competitorPrice,
     economyIndex,
     history: [report, ...state.history].slice(0, 14),

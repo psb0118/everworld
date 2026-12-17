@@ -5,16 +5,22 @@ import {
   canPrepareMenu,
   changeStaff,
   createInitialState,
+  developMenu,
+  ECONOMY,
   estimateCustomerDemand,
   getMenuCost,
   INGREDIENTS,
+  MENU_DEVELOPMENT,
   placeSupplierOrder,
-  SUPPLIERS,
+  removeMenu,
   runBusinessDay,
+  setAutoOrderRule,
   setMenuPrice,
+  SUPPLIERS,
   type BusinessState,
   type DailyReport,
   type IngredientId,
+  type RecipeRequirement,
 } from "./simulation";
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -50,10 +56,23 @@ app.innerHTML = `
     </section>
     <aside class="management-column">
       <section class="panel">
-        <div class="section-heading"><div><p class="eyebrow">MENU MANAGEMENT</p><h2>메뉴 관리</h2></div><span class="live-dot">3개 메뉴</span></div>
+        <div class="section-heading"><div><p class="eyebrow">MENU MANAGEMENT</p><h2>메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
         <div id="menuList" class="menu-list"></div>
+        <div class="develop-block">
+          <div class="control-label"><span>새 메뉴 개발</span><strong>개발비 ${money(MENU_DEVELOPMENT.cost)}</strong></div>
+          <div class="develop-grid">
+            <input id="newMenuName" type="text" maxlength="${MENU_DEVELOPMENT.nameMaxLength}" placeholder="새 메뉴 이름" aria-label="새 메뉴 이름">
+            <input id="newMenuPrice" type="number" min="${ECONOMY.minimumPrice * 1_000}" max="${ECONOMY.maximumPrice * 1_000}" step="500" value="12000" aria-label="새 메뉴 판매가(원)">
+          </div>
+          <div id="newMenuRecipe" class="recipe-grid">
+            ${INGREDIENTS.map((definition) => `<label class="recipe-pick"><span>${definition.name}</span><input type="number" min="0" max="${MENU_DEVELOPMENT.maxRecipeQuantity}" step="1" value="0" data-recipe-ingredient="${definition.id}" aria-label="${definition.name} 수량"></label>`).join("")}
+          </div>
+          <div class="develop-foot"><small id="newMenuCost" class="hint">예상 원가 0원</small><button id="developMenu" class="buy-button">메뉴 개발</button></div>
+          <p id="menuNotice" class="hint notice" role="status"></p>
+        </div>
         <div class="section-heading ingredient-heading"><div><p class="eyebrow">KITCHEN STOCK</p><h2>식재료 관리</h2></div></div>
         <div id="ingredientList" class="ingredient-list"></div>
+        <p class="hint">자동 발주를 켜면 매일 영업 시작 전에 재고와 예정 물량의 합이 발주점 이하일 때 공급업체에 미리 결제하고 주문해.</p>
         <div class="section-heading supplier-heading"><div><p class="eyebrow">SUPPLY CHAIN</p><h2>공급업체 주문</h2></div></div>
         <div id="supplierOrderList" class="supplier-order-list"></div>
         <div class="control-block">
@@ -86,24 +105,36 @@ function money(value: number): string {
   return `${Math.round(value * 1_000).toLocaleString("ko-KR")}원`;
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    if (char === "&") return "&amp;";
+    if (char === "<") return "&lt;";
+    if (char === ">") return "&gt;";
+    if (char === '"') return "&quot;";
+    return "&#39;";
+  });
+}
+
 function renderMenus(): string {
   return state.menus.map((menu) => {
     const available = canPrepareMenu(state, menu);
     const cost = getMenuCost(menu);
+    const name = escapeHtml(menu.name);
     return `
       <article class="menu-item ${available ? "" : "unavailable"}">
         <div class="menu-info">
-          <strong>${menu.name}</strong>
-          <small>${menu.description}</small>
+          <strong>${name}</strong>
+          <small>${escapeHtml(menu.description)}</small>
           <small>재료 원가 ${money(cost)} · 예상 마진 ${money(menu.price - cost)}</small>
           ${available ? "" : '<span class="stock-warning">재료 부족으로 판매 불가</span>'}
         </div>
         <div class="menu-price">
           <strong>${money(menu.price)}</strong>
           <div class="button-pair compact">
-            <button data-menu-price="${menu.id}" data-delta="-0.5" aria-label="${menu.name} 가격 낮추기">−</button>
-            <button data-menu-price="${menu.id}" data-delta="0.5" aria-label="${menu.name} 가격 높이기">+</button>
+            <button data-menu-price="${menu.id}" data-delta="-0.5" aria-label="${name} 가격 낮추기">−</button>
+            <button data-menu-price="${menu.id}" data-delta="0.5" aria-label="${name} 가격 높이기">+</button>
           </div>
+          <button class="menu-delete" data-remove-menu="${menu.id}" aria-label="${name} 삭제">삭제</button>
         </div>
       </article>
     `;
@@ -118,6 +149,9 @@ function renderIngredients(): string {
       .filter((batch) => batch.ingredientId === definition.id && batch.quantity > 0)
       .sort((a, b) => a.expiresOn - b.expiresOn)[0];
     const expiryLabel = nextBatch ? `소비기한 ${nextBatch.expiresOn}일차` : "재고 없음";
+    const rule = state.autoOrderRules.find((item) => item.ingredientId === definition.id);
+    const reorderPoint = rule?.reorderPoint ?? 0;
+    const orderQuantity = rule?.orderQuantity ?? 0;
     return `
       <article class="ingredient-item">
         <div class="ingredient-top"><strong>${definition.name}</strong><span>${stock} / ${definition.capacity} ${definition.unit}</span></div>
@@ -126,6 +160,10 @@ function renderIngredients(): string {
           <small>구매 단가 ${money(definition.unitCost)} · ${expiryLabel}</small>
           <button data-buy-ingredient="${definition.id}" class="buy-button">즉시 구매</button>
           <button data-order-ingredient="${definition.id}" class="buy-button">납품 주문</button>
+        </div>
+        <div class="auto-row">
+          <label class="auto-toggle"><input type="checkbox" data-auto-toggle="${definition.id}" ${rule?.enabled ? "checked" : ""}> 자동 발주</label>
+          <span class="auto-point"><button data-auto-point="${definition.id}" data-auto-delta="-10" aria-label="${definition.name} 발주점 낮추기">−</button><small>발주점 ${reorderPoint} · ${orderQuantity}${definition.unit}</small><button data-auto-point="${definition.id}" data-auto-delta="10" aria-label="${definition.name} 발주점 높이기">+</button></span>
         </div>
       </article>
     `;
@@ -150,7 +188,7 @@ function renderReport(report: DailyReport): string {
   const sign = report.netProfit >= 0 ? "+" : "";
   const resultClass = report.netProfit >= 0 ? "positive" : "negative";
   const sales = report.menuSales.filter((sale) => sale.sold > 0)
-    .map((sale) => `${sale.menuName} ${sale.sold}개`).join(" · ") || "판매 없음";
+    .map((sale) => `${escapeHtml(sale.menuName)} ${sale.sold}개`).join(" · ") || "판매 없음";
   const expiredCount = report.expiredIngredients.reduce((sum, item) => sum + item.quantity, 0);
   const wasteLabel = expiredCount > 0
     ? `폐기 ${expiredCount}인분 · 손실 ${money(report.expiredCost)}`
@@ -158,9 +196,18 @@ function renderReport(report: DailyReport): string {
   const deliveryLabel = report.deliveredOrders.length
     ? report.deliveredOrders.map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품").join(" · ")
     : "오늘 도착한 납품 없음";
+  const autoOrders = report.autoOrders ?? [];
+  const autoOrderLabel = autoOrders.length
+    ? autoOrders
+        .map((order) => {
+          const ingredient = INGREDIENTS.find((item) => item.id === order.ingredientId);
+          return `${order.supplierName} ${ingredient?.name ?? order.ingredientId} ${order.quantity}${ingredient?.unit ?? "개"} · ${order.arrivesOn}일차 도착`;
+        })
+        .join(" · ")
+    : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${deliveryLabel}</small></div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -175,6 +222,7 @@ function render(): void {
   $("#competitorValue").textContent = `${money(state.competitorPrice)} / 인`;
   $("#economyValue").textContent = `${Math.round(state.economyIndex * 100)}%`;
   $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}명`;
+  $("#menuCount").textContent = `${state.menus.length}개 메뉴`;
   $("#menuList").innerHTML = renderMenus();
   $("#ingredientList").innerHTML = renderIngredients();
   $("#supplierOrderList").innerHTML = renderSupplierOrders();
@@ -258,9 +306,54 @@ function showMessage(message: string): void {
   }, 1_400);
 }
 
+let menuNoticeTimer: number | undefined;
+
+function showMenuNotice(message: string, isError = false): void {
+  const notice = $<HTMLParagraphElement>("#menuNotice");
+  notice.textContent = message;
+  notice.classList.toggle("error", isError);
+  if (menuNoticeTimer !== undefined) window.clearTimeout(menuNoticeTimer);
+  menuNoticeTimer = window.setTimeout(() => {
+    notice.textContent = "";
+    notice.classList.remove("error");
+  }, 2_600);
+}
+
+function readRecipeDraft(): RecipeRequirement[] {
+  return [...document.querySelectorAll<HTMLInputElement>("[data-recipe-ingredient]")]
+    .map((input) => ({
+      ingredientId: input.dataset.recipeIngredient as IngredientId,
+      quantity: Number(input.value),
+    }))
+    .filter((part) => Number.isFinite(part.quantity) && part.quantity > 0);
+}
+
+function updateMenuCostPreview(): void {
+  const cost = readRecipeDraft().reduce(
+    (total, part) =>
+      total + (INGREDIENTS.find((item) => item.id === part.ingredientId)?.unitCost ?? 0) * part.quantity,
+    0,
+  );
+  const label = document.querySelector("#newMenuCost");
+  if (label) label.textContent = `예상 원가 ${money(cost)}`;
+}
+
 $("#menuList").addEventListener("click", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
+  const removeButton = target.closest<HTMLButtonElement>("[data-remove-menu]");
+  if (removeButton) {
+    const menuId = removeButton.dataset.removeMenu;
+    if (!menuId) return;
+    const result = removeMenu(state, menuId);
+    state = result.state;
+    showMenuNotice(
+      result.removed ? "메뉴를 삭제했습니다." : result.reason ?? "메뉴를 삭제할 수 없어.",
+      !result.removed,
+    );
+    render();
+    return;
+  }
   const button = target.closest<HTMLButtonElement>("[data-menu-price]");
   if (!button) return;
   const menuId = button.dataset.menuPrice;
@@ -271,6 +364,30 @@ $("#menuList").addEventListener("click", (event) => {
   state = setMenuPrice(state, menuId, menu.price + delta);
   render();
 });
+
+$("#developMenu").addEventListener("click", () => {
+  const nameInput = $<HTMLInputElement>("#newMenuName");
+  const priceInput = $<HTMLInputElement>("#newMenuPrice");
+  const result = developMenu(state, {
+    name: nameInput.value,
+    price: Number(priceInput.value) / 1_000,
+    recipe: readRecipeDraft(),
+  });
+  if (!result.menu) {
+    showMenuNotice(result.reason ?? "메뉴를 개발할 수 없어.", true);
+    return;
+  }
+  state = result.state;
+  nameInput.value = "";
+  document.querySelectorAll<HTMLInputElement>("[data-recipe-ingredient]").forEach((input) => {
+    input.value = "0";
+  });
+  updateMenuCostPreview();
+  showMenuNotice(`새 메뉴 "${result.menu.name}"을(를) 개발했습니다.`);
+  render();
+});
+
+$("#newMenuRecipe").addEventListener("input", updateMenuCostPreview);
 
 $("#ingredientList").addEventListener("click", (event) => {
   const target = event.target;
@@ -302,6 +419,29 @@ $("#ingredientList").addEventListener("click", (event) => {
   }
   render();
 });
+$("#ingredientList").addEventListener("change", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return;
+  const ingredientId = target.dataset.autoToggle as IngredientId | undefined;
+  if (!ingredientId) return;
+  state = setAutoOrderRule(state, ingredientId, { enabled: target.checked });
+  render();
+});
+
+$("#ingredientList").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-auto-point]");
+  if (!button) return;
+  const ingredientId = button.dataset.autoPoint as IngredientId | undefined;
+  const delta = Number(button.dataset.autoDelta);
+  if (!ingredientId || !Number.isFinite(delta)) return;
+  const rule = state.autoOrderRules.find((item) => item.ingredientId === ingredientId);
+  if (!rule) return;
+  state = setAutoOrderRule(state, ingredientId, { reorderPoint: rule.reorderPoint + delta });
+  render();
+});
+
 $("#staffDown").addEventListener("click", () => {
   state = changeStaff(state, -1);
   render();
@@ -320,4 +460,5 @@ $("#openBusiness").addEventListener("click", () => {
 sceneCleanup = createStoreScene($("#storeScene"));
 window.addEventListener("beforeunload", () => sceneCleanup?.(), { once: true });
 render();
+updateMenuCostPreview();
 if (import.meta.hot) import.meta.hot.dispose(() => sceneCleanup?.());

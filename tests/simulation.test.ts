@@ -4,12 +4,16 @@ import {
   canPrepareMenu,
   changeStaff,
   createInitialState,
+  developMenu,
   ECONOMY,
   estimateCustomerDemand,
   getMenuCost,
   INGREDIENTS,
+  MENU_DEVELOPMENT,
   placeSupplierOrder,
+  removeMenu,
   runBusinessDay,
+  setAutoOrderRule,
   setMenuPrice,
 } from "../src/simulation";
 
@@ -218,5 +222,186 @@ describe("restaurant menu and ingredient simulation", () => {
     expect(afterDelivery.cash).toBe(
       afterFirstDay.cash + report.revenue - report.wages - report.rent - report.utilities - report.tax,
     );
+  });
+});
+
+describe("menu development and auto ordering", () => {
+  it("develops a new menu with a custom recipe, cost, and popularity", () => {
+    const state = createInitialState();
+    const result = developMenu(state, {
+      name: "  두부 볶음밥  ",
+      price: 13,
+      recipe: [
+        { ingredientId: "rice", quantity: 1 },
+        { ingredientId: "tofu", quantity: 1 },
+        { ingredientId: "vegetables", quantity: 1 },
+      ],
+    });
+    expect(result.menu).not.toBeNull();
+    expect(result.menu!.name).toBe("두부 볶음밥");
+    expect(result.menu!.price).toBe(13);
+    expect(result.state.menus).toHaveLength(4);
+    expect(result.state.cash).toBe(state.cash - MENU_DEVELOPMENT.cost);
+    expect(getMenuCost(result.menu!)).toBeCloseTo(3);
+    expect(result.menu!.popularity).toBeGreaterThanOrEqual(0.6);
+    expect(result.menu!.popularity).toBeLessThanOrEqual(1.25);
+
+    const next = runBusinessDay(result.state);
+    expect(next.history[0].menuSales).toHaveLength(4);
+    expect(next.history[0].menuSales.some((sale) => sale.menuId === result.menu!.id)).toBe(true);
+  });
+
+  it("lowers popularity when a new menu repeats an existing recipe", () => {
+    const state = createInitialState();
+    const recipe = [
+      { ingredientId: "rice" as const, quantity: 1 },
+      { ingredientId: "pork" as const, quantity: 1 },
+      { ingredientId: "tofu" as const, quantity: 1 },
+      { ingredientId: "vegetables" as const, quantity: 1 },
+    ];
+    const first = developMenu(state, { name: "든든 한 상", price: 15, recipe });
+    const duplicate = developMenu(first.state, { name: "비슷한 한 상", price: 15, recipe });
+    expect(duplicate.menu).not.toBeNull();
+    expect(duplicate.menu!.popularity).toBeLessThan(first.menu!.popularity);
+    expect(duplicate.menu!.popularity).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it("rejects invalid, duplicate, or unaffordable menu development", () => {
+    const state = createInitialState();
+    const validRecipe = [{ ingredientId: "rice" as const, quantity: 1 }];
+    expect(developMenu(state, { name: " ", price: 12, recipe: validRecipe }).reason).toContain("이름");
+    expect(developMenu(state, { name: "제육덮밥", price: 12, recipe: validRecipe }).reason).toContain("이름");
+    expect(developMenu(state, { name: "아주 긴 이름의 새로운 메뉴입니다", price: 12, recipe: validRecipe }).reason).toContain("이름");
+    expect(developMenu(state, { name: "새 메뉴", price: 12, recipe: [] }).reason).toContain("재료");
+    expect(developMenu(state, { name: "새 메뉴", price: Number.NaN, recipe: validRecipe }).menu).toBeNull();
+    expect(
+      developMenu(state, {
+        name: "새 메뉴",
+        price: 12,
+        recipe: [{ ingredientId: "rice", quantity: Number.POSITIVE_INFINITY }],
+      }).menu,
+    ).toBeNull();
+    expect(
+      developMenu(state, { name: "새 메뉴", price: 12, recipe: [{ ingredientId: "rice", quantity: 3 }] }).menu,
+    ).toBeNull();
+    expect(developMenu({ ...state, cash: 10 }, { name: "새 메뉴", price: 12, recipe: validRecipe }).reason).toContain(
+      "개발비",
+    );
+    const full = {
+      ...state,
+      menus: [
+        ...state.menus,
+        ...state.menus.map((menu, index) => ({ ...menu, id: `extra-${index}`, name: `${menu.name} ${index}` })),
+      ],
+    };
+    expect(developMenu(full, { name: "새 메뉴", price: 12, recipe: validRecipe }).reason).toContain("최대");
+  });
+
+  it("removes a menu while keeping at least one on the list", () => {
+    const state = createInitialState();
+    const removed = removeMenu(state, "pork-bowl");
+    expect(removed.removed).toBe(true);
+    expect(removed.state.menus.map((menu) => menu.id)).toEqual(["kimchi-stew", "soybean-stew"]);
+
+    const single = { ...state, menus: [state.menus[0]] };
+    const blocked = removeMenu(single, "pork-bowl");
+    expect(blocked.removed).toBe(false);
+    expect(blocked.reason).toContain("최소");
+    expect(removeMenu(state, "missing-menu").removed).toBe(false);
+  });
+
+  it("configures auto-order rules and rejects non-finite values", () => {
+    const state = createInitialState();
+    expect(state.autoOrderRules).toHaveLength(INGREDIENTS.length);
+    expect(state.autoOrderRules.every((rule) => !rule.enabled)).toBe(true);
+
+    const next = setAutoOrderRule(state, "pork", { enabled: true, reorderPoint: 25 });
+    expect(next.autoOrderRules.find((rule) => rule.ingredientId === "pork")).toMatchObject({
+      enabled: true,
+      reorderPoint: 25,
+      orderQuantity: ECONOMY.purchaseBatch,
+    });
+    expect(setAutoOrderRule(state, "pork", { reorderPoint: Number.NaN })).toBe(state);
+    expect(setAutoOrderRule(state, "pork", { orderQuantity: Number.POSITIVE_INFINITY })).toBe(state);
+    expect(
+      setAutoOrderRule(state, "pork", { reorderPoint: -5 }).autoOrderRules.find(
+        (rule) => rule.ingredientId === "pork",
+      )?.reorderPoint,
+    ).toBe(0);
+    expect(
+      setAutoOrderRule(state, "pork", { reorderPoint: 999 }).autoOrderRules.find(
+        (rule) => rule.ingredientId === "pork",
+      )?.reorderPoint,
+    ).toBe(120);
+  });
+
+  it("places a prepaid auto order at day start when stock is at or below the reorder point", () => {
+    const initial = createInitialState();
+    const base = {
+      ...initial,
+      menus: [],
+      ingredientBatches: initial.ingredientBatches.map((batch) =>
+        batch.ingredientId === "pork" ? { ...batch, quantity: 18, expiresOn: initial.day + 10 } : batch,
+      ),
+      ingredients: initial.ingredients.map((item) => (item.id === "pork" ? { ...item, quantity: 18 } : item)),
+    };
+    const configured = setAutoOrderRule(base, "pork", { enabled: true, reorderPoint: 20 });
+    const dayOne = runBusinessDay(configured);
+    const report = dayOne.history[0];
+    expect(report.autoOrders).toHaveLength(1);
+    expect(report.autoOrders[0]).toMatchObject({
+      supplierName: "한결 정육점",
+      ingredientId: "pork",
+      quantity: 20,
+      arrivesOn: configured.day + 2,
+    });
+    const autoOrderCost = 20 * 2.1;
+    expect(dayOne.cash).toBe(
+      configured.cash - autoOrderCost + report.revenue - report.wages - report.rent - report.utilities - report.tax,
+    );
+    expect(report.cashAfter).toBe(dayOne.cash);
+    expect(dayOne.supplierOrders.find((order) => order.id === report.autoOrders[0].orderId)?.status).toBe("pending");
+
+    const dayTwo = runBusinessDay(dayOne);
+    expect(dayTwo.history[0].autoOrders).toHaveLength(0);
+
+    const dayThree = runBusinessDay(dayTwo);
+    expect(dayThree.history[0].deliveredOrders.some((delivery) => delivery.orderId === report.autoOrders[0].orderId)).toBe(
+      true,
+    );
+    expect(dayThree.ingredients.find((item) => item.id === "pork")!.quantity).toBe(38);
+  });
+
+  it("respects disabled rules, free storage, and available cash for auto orders", () => {
+    const initial = createInitialState();
+    const noMenu = { ...initial, menus: [] };
+    const lowPork = {
+      ...noMenu,
+      ingredientBatches: noMenu.ingredientBatches.map((batch) =>
+        batch.ingredientId === "pork" ? { ...batch, quantity: 18 } : batch,
+      ),
+      ingredients: noMenu.ingredients.map((item) => (item.id === "pork" ? { ...item, quantity: 18 } : item)),
+    };
+    expect(runBusinessDay(lowPork).history[0].autoOrders).toHaveLength(0);
+    expect(
+      runBusinessDay(setAutoOrderRule(lowPork, "pork", { enabled: true, reorderPoint: 10 })).history[0].autoOrders,
+    ).toHaveLength(0);
+
+    const nearFull = {
+      ...noMenu,
+      ingredientBatches: noMenu.ingredientBatches.map((batch) =>
+        batch.ingredientId === "pork" ? { ...batch, quantity: 115 } : batch,
+      ),
+      ingredients: noMenu.ingredients.map((item) => (item.id === "pork" ? { ...item, quantity: 115 } : item)),
+    };
+    const clamped = runBusinessDay(
+      setAutoOrderRule(nearFull, "pork", { enabled: true, reorderPoint: 118, orderQuantity: 50 }),
+    );
+    expect(clamped.history[0].autoOrders[0]?.quantity).toBe(5);
+
+    const broke = runBusinessDay(
+      setAutoOrderRule({ ...lowPork, cash: 1 }, "pork", { enabled: true, reorderPoint: 20 }),
+    );
+    expect(broke.history[0].autoOrders).toHaveLength(0);
   });
 });
