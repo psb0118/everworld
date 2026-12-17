@@ -90,7 +90,7 @@ test('a full destination warehouse does not accept a new shipment', () => {
   };
   const trader = {
     direction: 1, cargo: null,
-    mesh: { userData: { pack: { visible: false, material: { color: { setHex() {} } } } }
+    mesh: { userData: { pack: { visible: false, material: { color: { setHex() {} } } } } }
   };
 
   assert.equal(load({ a: source, b: full }, trader), false);
@@ -99,11 +99,6 @@ test('a full destination warehouse does not accept a new shipment', () => {
 });
 
 test('incoming reservations protect food, wood, and stone storage from local production', () => {
-  const updateEconomy = buildFunction(
-    'updateEconomy',
-    ['communities', 'residents', 'season', 'SEASON_LENGTH'],
-    [null, null, 0, 8]
-  );
   const c = {
     food: 99, fieldFood: 20, health: 75, agri: 0,
     wood: 119, stone: 119, woodPotential: 1, stonePotential: 1,
