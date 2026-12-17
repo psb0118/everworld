@@ -73,6 +73,15 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export function estimateCustomerDemand(state: BusinessState): number {
+  const priceRatio = state.competitorPrice / Math.max(ECONOMY.minimumPrice, state.menuPrice);
+  const reputationFactor = 0.65 + state.reputation / 125;
+  return Math.max(
+    0,
+    Math.round(ECONOMY.baseCustomers * Math.pow(priceRatio, 1.15) * reputationFactor * state.economyIndex),
+  );
+}
+
 export function setMenuPrice(state: BusinessState, price: number): BusinessState {
   return { ...state, menuPrice: clamp(price, ECONOMY.minimumPrice, ECONOMY.maximumPrice) };
 }
@@ -98,12 +107,7 @@ export function buyStock(state: BusinessState, quantity = ECONOMY.stockPurchaseQ
 }
 
 export function runBusinessDay(state: BusinessState): BusinessState {
-  const priceRatio = state.competitorPrice / Math.max(ECONOMY.minimumPrice, state.menuPrice);
-  const reputationFactor = 0.65 + state.reputation / 125;
-  const customersWanted = Math.max(
-    0,
-    Math.round(ECONOMY.baseCustomers * Math.pow(priceRatio, 1.15) * reputationFactor * state.economyIndex),
-  );
+  const customersWanted = estimateCustomerDemand(state);
   const serviceCapacity = state.staff * ECONOMY.customersPerStaff;
   const customersServed = Math.min(customersWanted, serviceCapacity, Math.floor(state.inventory));
 
