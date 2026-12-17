@@ -2,21 +2,26 @@ import { describe, expect, it } from "vitest";
 import {
   buyIngredient,
   calculateCookMinutes,
+  calculateReviewRating,
   canPrepareMenu,
   changeStaff,
+  cleanStore,
   createInitialState,
   developMenu,
   dismissEmployee,
   ECONOMY,
   estimateCustomerDemand,
+  estimateWaitMinutes,
   EXPIRY_POLICY,
   getEffectiveMenuPrice,
   getKitchenCapacity,
   getKitchenEquipment,
   getMenuCost,
   getServiceCapacity,
+  getServiceScore,
   getStaffRole,
   hireEmployee,
+  HYGIENE_POLICY,
   INGREDIENTS,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
@@ -909,5 +914,91 @@ describe("staff roles, skill, wage, and satisfaction", () => {
     expect(last.dismissed).toBe(false);
     expect(last.reason).toContain("최소");
     expect(dismissEmployee(initial, "missing").dismissed).toBe(false);
+  });
+});
+
+describe("hygiene, service, wait time, and customer reviews", () => {
+  it("reports initial hygiene, service, and wait metrics", () => {
+    const state = createInitialState();
+    expect(state.hygiene).toBe(HYGIENE_POLICY.starting);
+    expect(getServiceScore(state)).toBe(62);
+    expect(estimateWaitMinutes(state)).toBe(3);
+    expect(estimateWaitMinutes({ ...state, menus: [] })).toBe(0);
+    const slow = { ...state, menus: [{ ...state.menus[0], cookMinutes: 20 }] };
+    expect(estimateWaitMinutes(slow)).toBeGreaterThan(estimateWaitMinutes(state));
+  });
+
+  it("calculates review ratings from hygiene, service, and wait time", () => {
+    expect(calculateReviewRating(100, 100, 0)).toBe(5);
+    expect(calculateReviewRating(0, 0, 60)).toBe(1);
+    const mid = calculateReviewRating(70, 62, 3);
+    expect(mid).toBe(3.6);
+    expect(calculateReviewRating(90, 62, 3)).toBeGreaterThan(mid);
+    expect(calculateReviewRating(70, 62, 25)).toBeLessThan(mid);
+  });
+
+  it("cleans the store for a hygiene boost and lowers hygiene after a day", () => {
+    const initial = createInitialState();
+    const cleaned = cleanStore(initial);
+    expect(cleaned.cleaned).toBe(true);
+    expect(cleaned.state.hygiene).toBeCloseTo(HYGIENE_POLICY.starting + HYGIENE_POLICY.cleaningGain, 5);
+    expect(cleaned.state.cash).toBe(initial.cash - HYGIENE_POLICY.cleaningCost);
+    expect(cleanStore({ ...initial, hygiene: 95 }).state.hygiene).toBe(100);
+    expect(cleanStore({ ...initial, hygiene: 100 }).cleaned).toBe(false);
+    expect(cleanStore({ ...initial, cash: 10 }).reason).toContain("비용");
+
+    const next = runBusinessDay({ ...initial, menus: [] });
+    expect(next.hygiene).toBeCloseTo(HYGIENE_POLICY.starting - HYGIENE_POLICY.dailyDecay, 5);
+    expect(next.history[0].hygieneAfter).toBeCloseTo(next.hygiene, 5);
+
+    const wasteState: BusinessState = {
+      ...initial,
+      day: 4,
+      menus: [],
+      ingredientBatches: [
+        { id: "old-rice", ingredientId: "rice", quantity: 10, purchasedOn: 1, expiresOn: 3 },
+      ],
+      ingredients: initial.ingredients.map((item) => ({ ...item, quantity: item.id === "rice" ? 10 : 0 })),
+    };
+    const wasteDay = runBusinessDay(wasteState);
+    expect(wasteDay.hygiene).toBeCloseTo(
+      HYGIENE_POLICY.starting - HYGIENE_POLICY.dailyDecay - HYGIENE_POLICY.wastePenalty,
+      5,
+    );
+  });
+
+  it("records reviews, service, and wait time in the daily report", () => {
+    const initial = createInitialState();
+    const next = runBusinessDay(initial);
+    const report = next.history[0];
+    expect(report.serviceScore).toBe(62);
+    expect(report.waitMinutes).toBe(3);
+    expect(report.hygieneAfter).toBeCloseTo(HYGIENE_POLICY.starting - HYGIENE_POLICY.dailyDecay, 5);
+    expect(report.reviewRating).toBe(calculateReviewRating(report.hygieneAfter, report.serviceScore, report.waitMinutes));
+    expect(report.reviewRating).toBe(3.6);
+    expect(report.reviews).toHaveLength(2);
+    for (const review of report.reviews) {
+      expect(review.author.length).toBeGreaterThan(0);
+      expect(review.comment.length).toBeGreaterThan(0);
+      expect(review.rating).toBe(report.reviewRating);
+    }
+    expect(report.reputationAfter).toBeGreaterThan(initial.reputation);
+    expect(next.reputation).toBe(report.reputationAfter);
+
+    const dirty = runBusinessDay({ ...initial, hygiene: 20 });
+    expect(dirty.history[0].reviewRating).toBeLessThan(report.reviewRating);
+    expect(dirty.reputation).toBeLessThan(initial.reputation);
+  });
+
+  it("ties service score to staff and wait time to store capacity", () => {
+    const initial = createInitialState();
+    const trained = trainEmployee(initial, initial.employees[0].id);
+    expect(getServiceScore(trained.state)).toBeGreaterThan(getServiceScore(initial));
+    const raised = setEmployeeWage(initial, initial.employees[0].id, 150);
+    const afterDay = runBusinessDay({ ...raised, menus: [] });
+    expect(getServiceScore(afterDay)).toBeGreaterThan(getServiceScore(initial));
+    const hired = hireEmployee(initial, "service");
+    expect(getServiceCapacity(hired.state)).toBeGreaterThan(getServiceCapacity(initial));
+    expect(estimateWaitMinutes(hired.state)).toBeLessThan(estimateWaitMinutes(initial));
   });
 });

@@ -131,6 +131,12 @@ export interface MenuSale {
   discountAmount: number;
 }
 
+export interface CustomerReview {
+  author: string;
+  rating: number;
+  comment: string;
+}
+
 export interface DailyReport {
   day: number;
   customersWanted: number;
@@ -144,6 +150,11 @@ export interface DailyReport {
   netProfit: number;
   cashAfter: number;
   reputationAfter: number;
+  hygieneAfter: number;
+  serviceScore: number;
+  waitMinutes: number;
+  reviewRating: number;
+  reviews: CustomerReview[];
   ingredientStocksAfter: IngredientStock[];
   expiredIngredients: IngredientStock[];
   expiredCost: number;
@@ -162,6 +173,7 @@ export interface BusinessState {
   day: number;
   cash: number;
   reputation: number;
+  hygiene: number;
   staff: number;
   employees: Employee[];
   competitorPrice: number;
@@ -250,6 +262,24 @@ export const STAFF_POLICY = {
   maxSatisfactionChangePerDay: 3,
 } as const;
 
+export const HYGIENE_POLICY = {
+  starting: 70,
+  dailyDecay: 0.5,
+  wastePenalty: 1.5,
+  cleaningCost: 120,
+  cleaningGain: 12,
+  lowThreshold: 40,
+} as const;
+
+export const SERVICE_POLICY = {
+  waitMinutesPerOverload: 30,
+  maxWaitMinutes: 60,
+  waitPenaltyPerMinute: 4,
+  hygieneWeight: 0.3,
+  serviceWeight: 0.4,
+  waitWeight: 0.3,
+} as const;
+
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
 export const INGREDIENTS: readonly IngredientDefinition[] = [
   { id: "rice", name: "쌀", unit: "인분", unitCost: 1.2, startingStock: 100, capacity: 200, shelfLifeDays: 30, supplierId: "rice-mill" },
@@ -308,6 +338,22 @@ export const STARTING_MENUS: readonly MenuItem[] = [
 ] as const;
 
 const STAFF_NAMES = ["민지", "도윤", "서연", "지호", "하은", "준우", "수아", "현우"] as const;
+const REVIEW_AUTHORS = ["김*연", "박*준", "이*서", "최*우", "정*아", "한*민", "오*진", "윤*호"] as const;
+const POSITIVE_REVIEWS = [
+  "음식이 맛있고 매장이 깨끗했어요.",
+  "직원이 친절하고 기다리지 않았어요.",
+  "분위기도 좋고 다시 찾고 싶어요.",
+] as const;
+const NEUTRAL_REVIEWS = [
+  "무난하게 맛있었어요.",
+  "대체로 만족했지만 조금 더 빨랐으면 좋겠어요.",
+  "가격에 비해 괜찮은 한 끼였어요.",
+] as const;
+const NEGATIVE_REVIEWS = [
+  "대기가 길어서 아쉬웠어요.",
+  "매장이 조금 지저분했어요.",
+  "응대가 느려서 아쉬웠습니다.",
+] as const;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -417,6 +463,7 @@ export function createInitialState(): BusinessState {
     day: 1,
     cash: ECONOMY.startingCash,
     reputation: 50,
+    hygiene: HYGIENE_POLICY.starting,
     staff: ECONOMY.startingStaff,
     employees,
     competitorPrice: 14,
@@ -684,6 +731,16 @@ export function getServiceCapacity(state: BusinessState): number {
   return getRoleCapacity(state, "service");
 }
 
+export function getServiceScore(state: BusinessState): number {
+  const serviceStaff = state.employees.filter((employee) => employee.role === "service");
+  if (serviceStaff.length === 0) return 0;
+  const total = serviceStaff.reduce(
+    (sum, employee) => sum + employee.skill * 0.4 + employee.satisfaction * 0.6,
+    0,
+  );
+  return Math.round(total / serviceStaff.length);
+}
+
 export function changeStaff(state: BusinessState, delta: number): BusinessState {
   if (!Number.isFinite(delta)) return state;
   const nextStaff = clamp(state.staff + Math.trunc(delta), 1, STAFF_POLICY.maxStaff);
@@ -780,6 +837,18 @@ export function trainEmployee(
       employees: state.employees.map((item) => (item.id === employeeId ? { ...item, skill } : item)),
     },
     trained: true,
+  };
+}
+
+export function cleanStore(state: BusinessState): { state: BusinessState; cleaned: boolean; reason?: string } {
+  if (state.hygiene >= 100) return { state, cleaned: false, reason: "매장이 이미 깨끗합니다." };
+  if (state.cash < HYGIENE_POLICY.cleaningCost) {
+    return { state, cleaned: false, reason: "청소 비용이 부족합니다." };
+  }
+  const hygiene = clamp(Math.round((state.hygiene + HYGIENE_POLICY.cleaningGain) * 10) / 10, 0, 100);
+  return {
+    state: { ...state, cash: state.cash - HYGIENE_POLICY.cleaningCost, hygiene },
+    cleaned: true,
   };
 }
 
@@ -924,6 +993,53 @@ export function estimateCustomerDemand(state: BusinessState): number {
   );
 }
 
+function getAverageCookMinutes(state: BusinessState): number {
+  const totalWeight = state.menus.reduce((sum, menu) => sum + getMenuDemandWeight(state, menu), 0);
+  if (totalWeight <= 0) return 0;
+  const totalMinutes = state.menus.reduce(
+    (sum, menu) => sum + getMenuDemandWeight(state, menu) * menu.cookMinutes,
+    0,
+  );
+  return totalMinutes / totalWeight;
+}
+
+export function estimateWaitMinutes(
+  state: BusinessState,
+  demand: number = estimateCustomerDemand(state),
+): number {
+  if (demand <= 0) return 0;
+  const averageCookMinutes = getAverageCookMinutes(state);
+  const serviceCapacity = getServiceCapacity(state);
+  const kitchenServings = averageCookMinutes > 0 ? Math.floor(getKitchenCapacity(state) / averageCookMinutes) : 0;
+  const throughput = Math.min(serviceCapacity, kitchenServings);
+  if (throughput <= 0) return SERVICE_POLICY.maxWaitMinutes;
+  const overload = demand / throughput - 1;
+  return Math.min(
+    SERVICE_POLICY.maxWaitMinutes,
+    Math.round(Math.max(0, overload) * SERVICE_POLICY.waitMinutesPerOverload),
+  );
+}
+
+export function calculateReviewRating(hygiene: number, serviceScore: number, waitMinutes: number): number {
+  const hygieneScore = clamp(hygiene, 0, 100);
+  const service = clamp(serviceScore, 0, 100);
+  const waitScore = clamp(100 - waitMinutes * SERVICE_POLICY.waitPenaltyPerMinute, 0, 100);
+  const total =
+    hygieneScore * SERVICE_POLICY.hygieneWeight +
+    service * SERVICE_POLICY.serviceWeight +
+    waitScore * SERVICE_POLICY.waitWeight;
+  return Math.round(clamp(total / 20, 1, 5) * 10) / 10;
+}
+
+function createReviews(day: number, rating: number): CustomerReview[] {
+  const pool = rating >= 4.2 ? POSITIVE_REVIEWS : rating >= 3.2 ? NEUTRAL_REVIEWS : NEGATIVE_REVIEWS;
+  return [0, 1].map((offset) => ({
+    author: REVIEW_AUTHORS[(day * 2 + offset) % REVIEW_AUTHORS.length] ?? "손님",
+    rating,
+    comment: pool[(day + offset) % pool.length] ?? "방문해 주셔서 감사합니다.",
+  }));
+}
+
 function allocateDemand(state: BusinessState, totalDemand: number): Map<string, number> {
   const totalWeight = state.menus.reduce((sum, menu) => sum + getMenuDemandWeight(state, menu), 0);
   const allocations = new Map<string, number>();
@@ -957,6 +1073,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     (total, batch) => total + batch.quantity * getIngredientDefinition(batch.ingredientId).unitCost,
     0,
   );
+  const expiredQuantity = expiredBatches.reduce((sum, batch) => sum + batch.quantity, 0);
   const freshBatches = state.ingredientBatches
     .filter((batch) => batch.expiresOn >= state.day && batch.quantity > 0)
     .map((batch) => ({ ...batch }));
@@ -1015,6 +1132,8 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     });
   }
   const customersWanted = estimateCustomerDemand(workingState);
+  const waitMinutes = estimateWaitMinutes(workingState, customersWanted);
+  const serviceScore = getServiceScore(workingState);
   const demandByMenu = allocateDemand(workingState, customersWanted);
   const menuSales: MenuSale[] = state.menus.map((menu) => ({
     menuId: menu.id,
@@ -1097,11 +1216,22 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   const netProfit = operatingProfit - tax;
   const cashFlow = revenue - wages - rent - utilities - tax;
   const serviceRatio = customersWanted === 0 ? 1 : customersServed / customersWanted;
+  const hygiene = clamp(
+    Math.round(
+      (state.hygiene - HYGIENE_POLICY.dailyDecay - (expiredQuantity > 0 ? HYGIENE_POLICY.wastePenalty : 0)) * 10,
+    ) / 10,
+    0,
+    100,
+  );
+  const reviewRating = calculateReviewRating(hygiene, serviceScore, waitMinutes);
+  const reviews = createReviews(state.day, reviewRating);
 
   let reputationAfter = state.reputation;
   if (serviceRatio >= 0.95) reputationAfter += 0.8;
   else if (serviceRatio < 0.8) reputationAfter -= 1.8;
-  reputationAfter = clamp(reputationAfter, 0, 100);
+  reputationAfter += (reviewRating - 3.5) * 0.8;
+  if (hygiene < HYGIENE_POLICY.lowThreshold) reputationAfter -= 0.8;
+  reputationAfter = clamp(Math.round(reputationAfter * 10) / 10, 0, 100);
 
   const day = state.day + 1;
   const competitorPrice = clamp(14 + Math.sin(day * 0.22) * 0.8, 12, 16);
@@ -1156,6 +1286,11 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     netProfit,
     cashAfter: workingState.cash + cashFlow,
     reputationAfter,
+    hygieneAfter: hygiene,
+    serviceScore,
+    waitMinutes,
+    reviewRating,
+    reviews,
     ingredientStocksAfter: ingredients.map((item) => ({ ...item })),
     expiredIngredients: expiredIngredients.filter((item) => item.quantity > 0),
     expiredCost,
@@ -1174,6 +1309,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     day,
     cash: workingState.cash + cashFlow,
     reputation: reputationAfter,
+    hygiene,
     ingredients,
     ingredientBatches,
     supplierOrders: workingState.supplierOrders,

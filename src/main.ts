@@ -4,18 +4,22 @@ import {
   buyIngredient,
   calculateCookMinutes,
   canPrepareMenu,
+  cleanStore,
   createInitialState,
   developMenu,
   dismissEmployee,
   ECONOMY,
   estimateCustomerDemand,
+  estimateWaitMinutes,
   EXPIRY_POLICY,
   getEffectiveMenuPrice,
   getKitchenCapacity,
   getKitchenEquipment,
   getMenuCost,
+  getServiceScore,
   getStaffRole,
   hireEmployee,
+  HYGIENE_POLICY,
   INGREDIENTS,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
@@ -98,6 +102,11 @@ app.innerHTML = `
         <p class="hint supplier-hint">단가는 매일 바뀌고, 신뢰도가 낮을수록 납품이 1~2일 늦어질 수 있어. 늦어지면 신뢰도가 더 내려가.</p>
         <div id="supplierOrderList" class="supplier-order-list"></div>
         <div class="control-block">
+          <div class="control-label"><span>매장 위생</span><strong id="hygieneControlValue">-</strong></div>
+          <div class="kitchen-row"><span>하루 ${HYGIENE_POLICY.dailyDecay}씩 떨어지고, 폐기 시 ${HYGIENE_POLICY.wastePenalty} 더 떨어져</span><button id="cleanStore" class="buy-button">매장 청소 · ${money(HYGIENE_POLICY.cleaningCost)}</button></div>
+          <p class="hint">위생이 낮으면 리뷰 평점과 평판이 내려가. 청소하면 위생이 ${HYGIENE_POLICY.cleaningGain} 올라가.</p>
+        </div>
+        <div class="control-block">
           <div class="control-label"><span>직원 관리</span><strong id="staffValue">-</strong></div>
           <div id="staffList" class="staff-list"></div>
           <div class="hire-row">
@@ -119,7 +128,10 @@ app.innerHTML = `
         <div class="market-row"><span>경쟁 식당 평균 가격</span><strong id="competitorValue">-</strong></div>
         <div class="market-row"><span>지역 경기 지수</span><strong id="economyValue">-</strong></div>
         <div class="market-row"><span>오늘 예상 손님</span><strong id="demandValue">-</strong></div>
-        <p class="hint">경기와 경쟁 업체 가격은 날짜에 따라 조금씩 변해.</p>
+        <div class="market-row"><span>매장 위생</span><strong id="hygieneValue">-</strong></div>
+        <div class="market-row"><span>서비스 점수</span><strong id="serviceValue">-</strong></div>
+        <div class="market-row"><span>예상 대기 시간</span><strong id="waitValue">-</strong></div>
+        <p class="hint">경기와 경쟁 업체 가격은 날짜에 따라 조금씩 변해. 위생·서비스·대기 시간은 리뷰 평점에 반영돼.</p>
       </section>
     </aside>
   </main>
@@ -263,6 +275,10 @@ function renderReport(report: DailyReport): string {
     .filter(Boolean)
     .join(" · ");
   const kitchenLabel = `주방 ${report.kitchenMinutesUsed} / ${report.kitchenMinutesCapacity}분 조리${report.kitchenLimited ? " · 처리량 한도" : ""}`;
+  const experienceLabel = `위생 ${report.hygieneAfter.toFixed(1)} · 서비스 ${report.serviceScore} · 대기 ${report.waitMinutes}분 · 리뷰 ${report.reviewRating.toFixed(1)}/5`;
+  const reviewLines = report.reviews
+    .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
+    .join("");
   const deliveryLabel = report.deliveredOrders.length
     ? report.deliveredOrders
         .map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품" + ((delivery.delayDays ?? 0) > 0 ? ` (${delivery.delayDays}일 지연)` : ""))
@@ -279,7 +295,7 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small>${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -329,6 +345,11 @@ function render(): void {
   $("#competitorValue").textContent = `${money(state.competitorPrice)} / 인`;
   $("#economyValue").textContent = `${Math.round(state.economyIndex * 100)}%`;
   $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}명`;
+  $("#hygieneValue").textContent = `${state.hygiene.toFixed(1)} / 100`;
+  $("#serviceValue").textContent = `${getServiceScore(state)} / 100`;
+  $("#waitValue").textContent = `약 ${estimateWaitMinutes(state)}분`;
+  $("#hygieneControlValue").textContent = `${state.hygiene.toFixed(1)} / 100`;
+  $<HTMLButtonElement>("#cleanStore").disabled = state.hygiene >= 100;
   $("#menuCount").textContent = `${state.menus.length}개 메뉴`;
   $("#menuList").innerHTML = renderMenus();
   $("#ingredientList").innerHTML = renderIngredients();
@@ -577,6 +598,13 @@ $("#upgradeKitchen").addEventListener("click", () => {
   const result = upgradeKitchen(state);
   state = result.state;
   if (!result.upgraded) showMessage(result.reason ?? "주방 설비를 업그레이드할 수 없어.");
+  render();
+});
+
+$("#cleanStore").addEventListener("click", () => {
+  const result = cleanStore(state);
+  state = result.state;
+  if (!result.cleaned) showMessage(result.reason ?? "청소할 수 없어.");
   render();
 });
 
