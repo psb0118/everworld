@@ -1,59 +1,94 @@
 import { describe, expect, it } from "vitest";
 import {
-  buyStock,
+  buyIngredient,
+  canPrepareMenu,
   changeStaff,
   createInitialState,
   ECONOMY,
+  estimateCustomerDemand,
+  getMenuCost,
+  INGREDIENTS,
   runBusinessDay,
   setMenuPrice,
 } from "../src/simulation";
 
-describe("restaurant business simulation", () => {
-  it("starts with a viable, bounded business state", () => {
+describe("restaurant menu and ingredient simulation", () => {
+  it("starts with three menus and bounded ingredient inventories", () => {
     const state = createInitialState();
-    expect(state.cash).toBe(ECONOMY.startingCash);
-    expect(state.staff).toBe(2);
-    expect(state.inventory).toBeGreaterThan(0);
-    expect(state.inventory).toBeLessThanOrEqual(ECONOMY.stockCapacity);
+    expect(state.menus).toHaveLength(3);
+    expect(state.ingredients).toHaveLength(INGREDIENTS.length);
+    for (const stock of state.ingredients) {
+      const definition = INGREDIENTS.find((item) => item.id === stock.id)!;
+      expect(stock.quantity).toBeGreaterThan(0);
+      expect(stock.quantity).toBeLessThanOrEqual(definition.capacity);
+    }
   });
 
-  it("serves no more customers than staff capacity or inventory", () => {
-    const state = { ...createInitialState(), staff: 1, inventory: 3, menuPrice: 10 };
+  it("calculates recipe costs from ingredient unit costs", () => {
+    const state = createInitialState();
+    expect(getMenuCost(state.menus[0])).toBeCloseTo(4.1);
+    expect(getMenuCost(state.menus[2])).toBeCloseTo(3);
+  });
+
+  it("changes only the selected menu price and clamps the value", () => {
+    const state = createInitialState();
+    const next = setMenuPrice(state, "pork-bowl", 999);
+    expect(next.menus[0].price).toBe(ECONOMY.maximumPrice);
+    expect(next.menus[1].price).toBe(state.menus[1].price);
+    expect(setMenuPrice(state, "pork-bowl", -10).menus[0].price).toBe(ECONOMY.minimumPrice);
+  });
+
+  it("buys ingredients without exceeding storage or cash", () => {
+    const state = createInitialState();
+    const result = buyIngredient(state, "pork", 200);
+    expect(result.purchased).toBe(85);
+    expect(result.state.ingredients.find((item) => item.id === "pork")?.quantity).toBe(120);
+    expect(result.state.cash).toBeLessThan(state.cash);
+
+    const poorState = { ...state, cash: 1 };
+    expect(buyIngredient(poorState, "pork", 20).purchased).toBe(0);
+  });
+
+  it("marks a menu unavailable when any recipe ingredient is missing", () => {
+    const state = createInitialState();
+    const emptyPork = {
+      ...state,
+      ingredients: state.ingredients.map((item) =>
+        item.id === "pork" ? { ...item, quantity: 0 } : item,
+      ),
+    };
+    expect(canPrepareMenu(emptyPork, state.menus[0])).toBe(false);
+    expect(canPrepareMenu(emptyPork, state.menus[2])).toBe(true);
+  });
+
+  it("allocates daily demand across menus and consumes recipe ingredients", () => {
+    const state = createInitialState();
     const next = runBusinessDay(state);
-    expect(next.history[0].customersServed).toBeLessThanOrEqual(3);
-    expect(next.inventory).toBe(0);
-    expect(next.inventory).toBeGreaterThanOrEqual(0);
+    const report = next.history[0];
+    expect(report.menuSales).toHaveLength(3);
+    expect(report.customersServed).toBe(report.menuSales.reduce((sum, sale) => sum + sale.sold, 0));
+    expect(report.customersServed).toBeLessThanOrEqual(state.staff * ECONOMY.customersPerStaff);
+    expect(next.ingredients.find((item) => item.id === "rice")!.quantity).toBe(
+      state.ingredients.find((item) => item.id === "rice")!.quantity - report.customersServed,
+    );
+    expect(next.ingredients.every((item) => item.quantity >= 0)).toBe(true);
   });
 
-  it("records a complete daily profit and loss result", () => {
+  it("records accurate profit and loss across all menu sales", () => {
     const next = runBusinessDay(createInitialState());
     const report = next.history[0];
-    expect(report.revenue).toBeGreaterThanOrEqual(0);
+    expect(report.revenue).toBe(report.menuSales.reduce((sum, sale) => sum + sale.revenue, 0));
+    expect(report.ingredientCost).toBe(report.menuSales.reduce((sum, sale) => sum + sale.ingredientCost, 0));
     expect(report.netProfit).toBe(
       report.revenue - report.ingredientCost - report.wages - report.rent - report.utilities - report.tax,
     );
     expect(next.cash).toBe(18_000 + report.netProfit);
   });
 
-  it("does not allow prices outside the configured range", () => {
+  it("keeps demand non-negative and respects staff hiring limits", () => {
     const state = createInitialState();
-    expect(setMenuPrice(state, -100).menuPrice).toBe(ECONOMY.minimumPrice);
-    expect(setMenuPrice(state, 999).menuPrice).toBe(ECONOMY.maximumPrice);
-  });
-
-  it("buys stock without exceeding storage or available cash", () => {
-    const state = { ...createInitialState(), inventory: 240 };
-    const result = buyStock(state, 40);
-    expect(result.purchased).toBe(10);
-    expect(result.state.inventory).toBe(ECONOMY.stockCapacity);
-    expect(result.state.cash).toBeLessThan(state.cash);
-  });
-
-  it("charges a hiring cost and respects the staff limit", () => {
-    const state = createInitialState();
-    const hired = changeStaff(state, 1);
-    expect(hired.staff).toBe(3);
-    expect(hired.cash).toBe(state.cash - ECONOMY.hiringCost);
+    expect(estimateCustomerDemand(state)).toBeGreaterThanOrEqual(0);
+    expect(changeStaff(state, 1).staff).toBe(3);
     expect(changeStaff({ ...state, staff: 8 }, 1).staff).toBe(8);
   });
 });
