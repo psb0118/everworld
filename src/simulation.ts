@@ -294,7 +294,10 @@ export function buyIngredient(
 ): PurchaseResult {
   const definition = getIngredientDefinition(ingredientId);
   const current = getStock(state, ingredientId);
-  const availableSpace = Math.max(0, definition.capacity - current);
+  const reservedIncoming = state.supplierOrders
+    .filter((order) => order.ingredientId === ingredientId && order.status === "pending")
+    .reduce((sum, order) => sum + order.quantity, 0);
+  const availableSpace = Math.max(0, definition.capacity - current - reservedIncoming);
   const affordable = Math.floor(state.cash / definition.unitCost);
   const purchased = Math.min(availableSpace, Math.max(0, Math.floor(quantity)), affordable);
   const cost = purchased * definition.unitCost;
