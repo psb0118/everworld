@@ -141,7 +141,7 @@ function renderSupplierOrders(): string {
     return '<article class="supplier-order-row"><div><strong>' +
       (supplier?.name ?? "공급업체") + " · " + (ingredient?.name ?? order.ingredientId) +
       '</strong><small>' + order.quantity + (ingredient?.unit ?? "개") +
-      " · 주문 " + order.orderedOn + "일차</small></div><div class="report-result"><strong>" +
+      " · 주문 " + order.orderedOn + '일차</small></div><div class="report-result"><strong>' +
       order.arrivesOn + "일차 도착</strong><small>" + money(order.totalCost) +
       " 결제 완료</small></div></article>";
   }).join("");
