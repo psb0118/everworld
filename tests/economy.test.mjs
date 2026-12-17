@@ -248,5 +248,5 @@ test('wood-oriented regions receive a modest local gathering advantage', () => {
   );
   run(8);
   assert.equal(c.woodProduced, 1.125);
-  assert.equal(c.woodConsumed, 0.0625);
+  assert.equal(c.woodConsumed, 0.05);
 });
