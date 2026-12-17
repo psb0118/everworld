@@ -43,6 +43,7 @@ try {
   );
 
   const details = await page.locator('#detailBody').innerText();
+  assert.match(details, /지역 생산 특성/);
   assert.match(details, /목재 저장량/);
   assert.match(details, /석재 저장량/);
   assert.match(details, /교환 가치 지수/);
