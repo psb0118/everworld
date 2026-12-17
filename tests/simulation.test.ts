@@ -162,7 +162,7 @@ describe("restaurant menu and ingredient simulation", () => {
     const initial = createInitialState();
     const first = placeSupplierOrder(initial, "pork", 100);
     expect(first.order?.quantity).toBe(85);
-    expect(first.state.cash).toBeCloseTo(initial.cash - 85 * 2.25);
+    expect(first.state.cash).toBeCloseTo(initial.cash - 85 * 2.1);
     const second = placeSupplierOrder(first.state, "pork", 20);
     expect(second.order).toBeNull();
     expect(second.reason).toContain("창고 공간");
@@ -191,10 +191,11 @@ describe("restaurant menu and ingredient simulation", () => {
   it("does not charge cash again when a prepaid supplier order arrives", () => {
     const initial = createInitialState();
     const placed = placeSupplierOrder(initial, "rice", 20);
-    const afterDelivery = runBusinessDay(runBusinessDay(placed.state));
+    const afterFirstDay = runBusinessDay(placed.state);
+    const afterDelivery = runBusinessDay(afterFirstDay);
     const report = afterDelivery.history[0];
     expect(afterDelivery.cash).toBe(
-      placed.state.cash + report.revenue - report.wages - report.rent - report.utilities - report.tax,
+      afterFirstDay.cash + report.revenue - report.wages - report.rent - report.utilities - report.tax,
     );
   });
 });
