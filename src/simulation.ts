@@ -45,6 +45,14 @@ export interface SupplierDefinition {
   ingredientId: IngredientId;
   unitPrice: number;
   deliveryDays: number;
+  reliability: number;
+}
+
+export interface SupplierState {
+  supplierId: SupplierId;
+  unitPrice: number;
+  priceMultiplier: number;
+  reliability: number;
 }
 
 export interface SupplierOrder {
@@ -55,6 +63,8 @@ export interface SupplierOrder {
   unitPrice: number;
   totalCost: number;
   orderedOn: number;
+  baseArrivesOn: number;
+  delayDays: number;
   arrivesOn: number;
   status: "pending" | "delivered";
 }
@@ -64,6 +74,7 @@ export interface DeliveryRecord {
   supplierName: string;
   ingredientId: IngredientId;
   quantity: number;
+  delayDays: number;
 }
 
 export interface AutoOrderRecord {
@@ -72,6 +83,7 @@ export interface AutoOrderRecord {
   ingredientId: IngredientId;
   quantity: number;
   arrivesOn: number;
+  delayDays: number;
 }
 
 export interface AutoOrderRule {
@@ -129,6 +141,7 @@ export interface BusinessState {
   ingredientBatches: IngredientBatch[];
   supplierOrders: SupplierOrder[];
   autoOrderRules: AutoOrderRule[];
+  suppliers: SupplierState[];
   menus: MenuItem[];
   history: DailyReport[];
 }
@@ -170,10 +183,10 @@ export const INGREDIENTS: readonly IngredientDefinition[] = [
 ] as const;
 
 export const SUPPLIERS: readonly SupplierDefinition[] = [
-  { id: "rice-mill", name: "동네 정미소", ingredientId: "rice", unitPrice: 1.2, deliveryDays: 1 },
-  { id: "butcher", name: "한결 정육점", ingredientId: "pork", unitPrice: 2.1, deliveryDays: 2 },
-  { id: "farm", name: "푸른들 농산", ingredientId: "vegetables", unitPrice: 0.8, deliveryDays: 1 },
-  { id: "tofu-maker", name: "매일두부", ingredientId: "tofu", unitPrice: 1.0, deliveryDays: 2 },
+  { id: "rice-mill", name: "동네 정미소", ingredientId: "rice", unitPrice: 1.2, deliveryDays: 1, reliability: 92 },
+  { id: "butcher", name: "한결 정육점", ingredientId: "pork", unitPrice: 2.1, deliveryDays: 2, reliability: 84 },
+  { id: "farm", name: "푸른들 농산", ingredientId: "vegetables", unitPrice: 0.8, deliveryDays: 1, reliability: 88 },
+  { id: "tofu-maker", name: "매일두부", ingredientId: "tofu", unitPrice: 1.0, deliveryDays: 2, reliability: 78 },
 ] as const;
 
 export const STARTING_MENUS: readonly MenuItem[] = [
@@ -217,6 +230,27 @@ export const STARTING_MENUS: readonly MenuItem[] = [
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function pseudoRandom(seed: number): number {
+  const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function calculatePriceMultiplier(supplierIndex: number, day: number): number {
+  const wave =
+    Math.sin(day * 0.55 + supplierIndex * 1.7) * 0.11 +
+    Math.sin(day * 1.37 + supplierIndex * 2.3) * 0.05 +
+    Math.cos(day * 0.21 + supplierIndex) * 0.04;
+  return Math.round(clamp(1 + wave, 0.82, 1.26) * 100) / 100;
+}
+
+function calculateDelayDays(reliability: number, supplierIndex: number, day: number): number {
+  const risk = clamp((100 - reliability) / 100, 0, 1);
+  const roll = pseudoRandom((day + 1) * 37.13 + supplierIndex * 11.71);
+  if (roll < risk * 0.35) return 2;
+  if (roll < risk * 1.3) return 1;
+  return 0;
 }
 
 function getIngredientDefinition(id: IngredientId): IngredientDefinition {
@@ -293,6 +327,12 @@ export function createInitialState(): BusinessState {
     ingredients: summarizeBatches(ingredientBatches),
     ingredientBatches,
     supplierOrders: [],
+    suppliers: SUPPLIERS.map((supplier) => ({
+      supplierId: supplier.id,
+      unitPrice: supplier.unitPrice,
+      priceMultiplier: 1,
+      reliability: supplier.reliability,
+    })),
     autoOrderRules: INGREDIENTS.map((item) => ({
       ingredientId: item.id,
       enabled: false,
@@ -519,7 +559,10 @@ export function placeSupplierOrder(
     .filter((order) => order.ingredientId === ingredientId && order.status === "pending")
     .reduce((sum, order) => sum + order.quantity, 0);
   const freeCapacity = Math.max(0, definition.capacity - getStock(state, ingredientId) - pendingQuantity);
-  const affordable = Math.floor(state.cash / supplier.unitPrice);
+  const supplierState = state.suppliers.find((item) => item.supplierId === supplier.id);
+  const unitPrice = supplierState?.unitPrice ?? supplier.unitPrice;
+  const reliability = supplierState?.reliability ?? supplier.reliability;
+  const affordable = Math.floor(state.cash / unitPrice);
   const orderedQuantity = Math.min(requested, freeCapacity, affordable);
   if (orderedQuantity <= 0) {
     return {
@@ -529,16 +572,21 @@ export function placeSupplierOrder(
     };
   }
 
-  const totalCost = orderedQuantity * supplier.unitPrice;
+  const totalCost = Math.round(orderedQuantity * unitPrice * 100) / 100;
+  const supplierIndex = Math.max(0, SUPPLIERS.findIndex((item) => item.id === supplier.id));
+  const delayDays = calculateDelayDays(reliability, supplierIndex, state.day);
+  const baseArrivesOn = state.day + supplier.deliveryDays;
   const order: SupplierOrder = {
     id: "order-" + state.day + "-" + ingredientId + "-" + (state.supplierOrders.length + 1),
     supplierId: supplier.id,
     ingredientId,
     quantity: orderedQuantity,
-    unitPrice: supplier.unitPrice,
+    unitPrice,
     totalCost,
     orderedOn: state.day,
-    arrivesOn: state.day + supplier.deliveryDays,
+    baseArrivesOn,
+    delayDays,
+    arrivesOn: baseArrivesOn + delayDays,
     status: "pending",
   };
   return {
@@ -630,6 +678,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       supplierName: supplier?.name ?? "공급업체",
       ingredientId: order.ingredientId,
       quantity: order.quantity,
+      delayDays: order.delayDays,
     });
   }
   const supplierOrders = state.supplierOrders.map((order) =>
@@ -661,6 +710,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
       ingredientId: placed.order.ingredientId,
       quantity: placed.order.quantity,
       arrivesOn: placed.order.arrivesOn,
+      delayDays: placed.order.delayDays,
     });
   }
   const customersWanted = estimateCustomerDemand({
@@ -726,6 +776,25 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   const day = state.day + 1;
   const competitorPrice = clamp(14 + Math.sin(day * 0.22) * 0.8, 12, 16);
   const economyIndex = clamp(1 + Math.sin(day * 0.31) * 0.06, 0.9, 1.1);
+  const reliabilityBySupplier = new Map<SupplierId, number>(
+    state.suppliers.map((item) => [item.supplierId, item.reliability]),
+  );
+  for (const order of dueOrders) {
+    const supplier = SUPPLIERS.find((item) => item.id === order.supplierId);
+    if (!supplier) continue;
+    const current = reliabilityBySupplier.get(supplier.id) ?? supplier.reliability;
+    const change = order.delayDays > 0 ? -(3 + order.delayDays * 2) : 0.5;
+    reliabilityBySupplier.set(supplier.id, clamp(Math.round((current + change) * 10) / 10, 40, 99));
+  }
+  const suppliers: SupplierState[] = SUPPLIERS.map((supplier, index) => {
+    const priceMultiplier = calculatePriceMultiplier(index, day);
+    return {
+      supplierId: supplier.id,
+      unitPrice: Math.round(supplier.unitPrice * priceMultiplier * 100) / 100,
+      priceMultiplier,
+      reliability: reliabilityBySupplier.get(supplier.id) ?? supplier.reliability,
+    };
+  });
   const ingredientBatches = freshBatches.filter((batch) => batch.quantity > 0);
   const ingredients = summarizeBatches(ingredientBatches);
   const report: DailyReport = {
@@ -757,6 +826,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     ingredients,
     ingredientBatches,
     supplierOrders: workingState.supplierOrders,
+    suppliers,
     competitorPrice,
     economyIndex,
     history: [report, ...state.history].slice(0, 14),

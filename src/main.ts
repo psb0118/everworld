@@ -74,6 +74,8 @@ app.innerHTML = `
         <div id="ingredientList" class="ingredient-list"></div>
         <p class="hint">자동 발주를 켜면 매일 영업 시작 전에 재고와 예정 물량의 합이 발주점 이하일 때 공급업체에 미리 결제하고 주문해.</p>
         <div class="section-heading supplier-heading"><div><p class="eyebrow">SUPPLY CHAIN</p><h2>공급업체 주문</h2></div></div>
+        <div id="supplierList" class="supplier-list"></div>
+        <p class="hint supplier-hint">단가는 매일 바뀌고, 신뢰도가 낮을수록 납품이 1~2일 늦어질 수 있어. 늦어지면 신뢰도가 더 내려가.</p>
         <div id="supplierOrderList" class="supplier-order-list"></div>
         <div class="control-block">
           <div class="control-label"><span>직원 수</span><strong id="staffValue">-</strong></div>
@@ -170,17 +172,38 @@ function renderIngredients(): string {
   }).join("");
 }
 
+function renderSuppliers(): string {
+  return SUPPLIERS.map((supplier) => {
+    const status = state.suppliers.find((item) => item.supplierId === supplier.id);
+    const ingredient = INGREDIENTS.find((item) => item.id === supplier.ingredientId);
+    const unitPrice = status?.unitPrice ?? supplier.unitPrice;
+    const reliability = Math.round(status?.reliability ?? supplier.reliability);
+    const multiplier = status?.priceMultiplier ?? 1;
+    const percent = Math.round((multiplier - 1) * 100);
+    const trendClass = percent > 0 ? "price-up" : percent < 0 ? "price-down" : "";
+    const trendLabel = percent === 0 ? "기준가" : `기준가 대비 ${percent > 0 ? "+" : ""}${percent}%`;
+    const trustClass = reliability < 75 ? "trust-low" : reliability >= 90 ? "trust-high" : "";
+    return `
+      <article class="supplier-card">
+        <div><strong>${supplier.name}</strong><small>${ingredient?.name ?? supplier.ingredientId} · 배송 ${supplier.deliveryDays}일 · <span class="${trustClass}">신뢰도 ${reliability}%</span></small></div>
+        <div class="report-result"><strong>${money(unitPrice)}</strong><small class="${trendClass}">${trendLabel}</small></div>
+      </article>
+    `;
+  }).join("");
+}
+
 function renderSupplierOrders(): string {
   const pending = state.supplierOrders.filter((order) => order.status === "pending");
   if (!pending.length) return '<p class="empty-state">예약된 납품이 없어.</p>';
   return pending.map((order) => {
     const supplier = SUPPLIERS.find((item) => item.id === order.supplierId);
     const ingredient = INGREDIENTS.find((item) => item.id === order.ingredientId);
+    const delayLabel = order.delayDays > 0 ? ` (예정 ${order.baseArrivesOn}일차, ${order.delayDays}일 지연)` : "";
     return '<article class="supplier-order-row"><div><strong>' +
       (supplier?.name ?? "공급업체") + " · " + (ingredient?.name ?? order.ingredientId) +
       '</strong><small>' + order.quantity + (ingredient?.unit ?? "개") +
       " · 주문 " + order.orderedOn + '일차</small></div><div class="report-result"><strong>' +
-      order.arrivesOn + "일차 도착</strong><small>" + money(order.totalCost) +
+      order.arrivesOn + "일차 도착" + delayLabel + "</strong><small>" + money(order.totalCost) +
       " 결제 완료</small></div></article>";
   }).join("");
 }
@@ -194,14 +217,16 @@ function renderReport(report: DailyReport): string {
     ? `폐기 ${expiredCount}인분 · 손실 ${money(report.expiredCost)}`
     : "폐기 없음";
   const deliveryLabel = report.deliveredOrders.length
-    ? report.deliveredOrders.map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품").join(" · ")
+    ? report.deliveredOrders
+        .map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품" + ((delivery.delayDays ?? 0) > 0 ? ` (${delivery.delayDays}일 지연)` : ""))
+        .join(" · ")
     : "오늘 도착한 납품 없음";
   const autoOrders = report.autoOrders ?? [];
   const autoOrderLabel = autoOrders.length
     ? autoOrders
         .map((order) => {
           const ingredient = INGREDIENTS.find((item) => item.id === order.ingredientId);
-          return `${order.supplierName} ${ingredient?.name ?? order.ingredientId} ${order.quantity}${ingredient?.unit ?? "개"} · ${order.arrivesOn}일차 도착`;
+          return `${order.supplierName} ${ingredient?.name ?? order.ingredientId} ${order.quantity}${ingredient?.unit ?? "개"} · ${order.arrivesOn}일차 도착${(order.delayDays ?? 0) > 0 ? ` (${order.delayDays}일 지연)` : ""}`;
         })
         .join(" · ")
     : "";
@@ -225,6 +250,7 @@ function render(): void {
   $("#menuCount").textContent = `${state.menus.length}개 메뉴`;
   $("#menuList").innerHTML = renderMenus();
   $("#ingredientList").innerHTML = renderIngredients();
+  $("#supplierList").innerHTML = renderSuppliers();
   $("#supplierOrderList").innerHTML = renderSupplierOrders();
   $("#reportList").innerHTML = state.history.length
     ? state.history.slice(0, 7).map(renderReport).join("")
@@ -413,7 +439,8 @@ $("#ingredientList").addEventListener("click", (event) => {
   state = result.state;
   if (result.order) {
     const supplier = SUPPLIERS.find((item) => item.id === result.order!.supplierId);
-    showMessage((supplier?.name ?? "공급업체") + " 주문 완료 · " + result.order.arrivesOn + "일차 도착");
+    const delayText = result.order.delayDays > 0 ? ` (${result.order.delayDays}일 지연 예상)` : "";
+    showMessage((supplier?.name ?? "공급업체") + " 주문 완료 · " + result.order.arrivesOn + "일차 도착" + delayText);
   } else {
     showMessage(result.reason ?? "주문할 수 없어.");
   }

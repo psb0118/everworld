@@ -15,6 +15,8 @@ import {
   runBusinessDay,
   setAutoOrderRule,
   setMenuPrice,
+  SUPPLIERS,
+  type BusinessState,
 } from "../src/simulation";
 
 describe("restaurant menu and ingredient simulation", () => {
@@ -208,6 +210,7 @@ describe("restaurant menu and ingredient simulation", () => {
       supplierName: "동네 정미소",
       ingredientId: "rice",
       quantity: 20,
+      delayDays: 0,
     }]);
     expect(secondDay.supplierOrders.find((order) => order.id === placed.order!.id)?.status).toBe("delivered");
     expect(secondDay.ingredients.find((item) => item.id === "rice")!.quantity).toBeGreaterThan(100);
@@ -219,6 +222,7 @@ describe("restaurant menu and ingredient simulation", () => {
     const afterFirstDay = runBusinessDay(placed.state);
     const afterDelivery = runBusinessDay(afterFirstDay);
     const report = afterDelivery.history[0];
+    expect(afterDelivery.history[0].deliveredOrders).toHaveLength(1);
     expect(afterDelivery.cash).toBe(
       afterFirstDay.cash + report.revenue - report.wages - report.rent - report.utilities - report.tax,
     );
@@ -403,5 +407,121 @@ describe("menu development and auto ordering", () => {
       setAutoOrderRule({ ...lowPork, cash: 1 }, "pork", { enabled: true, reorderPoint: 20 }),
     );
     expect(broke.history[0].autoOrders).toHaveLength(0);
+  });
+});
+
+describe("supplier prices, reliability, and delivery delays", () => {
+  it("changes supplier quotes each day within bounds and uses today's quote for new orders", () => {
+    const initial = createInitialState();
+    expect(initial.suppliers.every((supplier) => supplier.priceMultiplier === 1)).toBe(true);
+    let state: BusinessState = { ...initial, menus: [] };
+    const seenQuotes = new Set<number>();
+    for (let i = 0; i < 15; i += 1) {
+      state = runBusinessDay(state);
+      for (const supplier of state.suppliers) {
+        const base = SUPPLIERS.find((item) => item.id === supplier.supplierId)!;
+        expect(supplier.priceMultiplier).toBeGreaterThanOrEqual(0.82);
+        expect(supplier.priceMultiplier).toBeLessThanOrEqual(1.26);
+        expect(supplier.unitPrice).toBeCloseTo(Math.round(base.unitPrice * supplier.priceMultiplier * 100) / 100, 5);
+        seenQuotes.add(supplier.unitPrice);
+      }
+    }
+    expect(seenQuotes.size).toBeGreaterThan(4);
+
+    const dayTwo = runBusinessDay({ ...initial, menus: [] });
+    const riceQuote = dayTwo.suppliers.find((supplier) => supplier.supplierId === "rice-mill")!.unitPrice;
+    expect(riceQuote).not.toBe(initial.suppliers.find((supplier) => supplier.supplierId === "rice-mill")!.unitPrice);
+    const placed = placeSupplierOrder(dayTwo, "rice", 20);
+    expect(placed.order?.unitPrice).toBeCloseTo(riceQuote, 5);
+    expect(placed.order?.totalCost).toBeCloseTo(20 * riceQuote, 5);
+    expect(placed.state.cash).toBeCloseTo(dayTwo.cash - 20 * riceQuote, 5);
+    expect(placed.order?.delayDays).toBe(0);
+    const dayThree = runBusinessDay(placed.state);
+    expect(dayThree.suppliers.find((supplier) => supplier.supplierId === "rice-mill")!.unitPrice).not.toBeCloseTo(
+      riceQuote,
+      5,
+    );
+    expect(dayThree.supplierOrders.find((order) => order.id === placed.order!.id)?.unitPrice).toBeCloseTo(riceQuote, 5);
+  });
+
+  it("ships on time for reliable suppliers and raises reliability slightly", () => {
+    const initial = createInitialState();
+    const placed = placeSupplierOrder(initial, "rice", 20);
+    expect(placed.order).not.toBeNull();
+    expect(placed.order!.delayDays).toBe(0);
+    expect(placed.order!.arrivesOn).toBe(initial.day + 1);
+    const dayOne = runBusinessDay({ ...placed.state, menus: [] });
+    expect(dayOne.history[0].deliveredOrders).toHaveLength(0);
+    const dayTwo = runBusinessDay(dayOne);
+    expect(dayTwo.history[0].deliveredOrders).toEqual([
+      {
+        orderId: placed.order!.id,
+        supplierName: "동네 정미소",
+        ingredientId: "rice",
+        quantity: 20,
+        delayDays: 0,
+      },
+    ]);
+    expect(dayTwo.suppliers.find((supplier) => supplier.supplierId === "rice-mill")?.reliability).toBe(92.5);
+  });
+
+  it("delays shipments from less reliable suppliers and lowers their reliability", () => {
+    const initial = createInitialState();
+    const placed = placeSupplierOrder(initial, "tofu", 20);
+    expect(placed.order).not.toBeNull();
+    expect(placed.order!.delayDays).toBe(1);
+    expect(placed.order!.baseArrivesOn).toBe(initial.day + 2);
+    expect(placed.order!.arrivesOn).toBe(initial.day + 3);
+    let state = placed.state;
+    for (let i = 0; i < 3; i += 1) {
+      const next = runBusinessDay({ ...state, menus: [] });
+      expect(next.history[0].deliveredOrders).toHaveLength(0);
+      state = next;
+    }
+    const delivered = runBusinessDay({ ...state, menus: [] });
+    expect(delivered.history[0].deliveredOrders).toEqual([
+      {
+        orderId: placed.order!.id,
+        supplierName: "매일두부",
+        ingredientId: "tofu",
+        quantity: 20,
+        delayDays: 1,
+      },
+    ]);
+    expect(delivered.suppliers.find((supplier) => supplier.supplierId === "tofu-maker")?.reliability).toBe(73);
+    expect(delivered.ingredients.find((item) => item.id === "tofu")?.quantity).toBe(55);
+  });
+
+  it("can delay a shipment by two days when reliability is low", () => {
+    const initial = createInitialState();
+    const lowReliabilityState = {
+      ...initial,
+      day: 5,
+      menus: [],
+      suppliers: initial.suppliers.map((supplier) =>
+        supplier.supplierId === "butcher" ? { ...supplier, reliability: 70 } : supplier,
+      ),
+    };
+    const placed = placeSupplierOrder(lowReliabilityState, "pork", 20);
+    expect(placed.order).not.toBeNull();
+    expect(placed.order!.delayDays).toBe(2);
+    expect(placed.order!.baseArrivesOn).toBe(7);
+    expect(placed.order!.arrivesOn).toBe(9);
+    let state = placed.state;
+    let deliveredReport = null;
+    for (let i = 0; i < 6; i += 1) {
+      const next = runBusinessDay(state);
+      if (next.history[0].deliveredOrders.length > 0) {
+        deliveredReport = next;
+        break;
+      }
+      state = next;
+    }
+    expect(deliveredReport).not.toBeNull();
+    expect(deliveredReport!.history[0].deliveredOrders[0]).toMatchObject({
+      orderId: placed.order!.id,
+      delayDays: 2,
+    });
+    expect(deliveredReport!.suppliers.find((supplier) => supplier.supplierId === "butcher")?.reliability).toBe(63);
   });
 });
