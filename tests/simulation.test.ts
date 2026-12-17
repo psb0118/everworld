@@ -15,15 +15,19 @@ import {
   ECONOMY,
   estimateCustomerDemand,
   estimateWaitMinutes,
+  establishHeadquarters,
   EXPIRY_POLICY,
   getBrandAverageRating,
   getDistrict,
   getEffectiveMenuPrice,
+  getIngredientCapacity,
   getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
+  getLogisticsLevel,
   getMenuCost,
   getNextStoreGrade,
+  getPurchaseDiscount,
   getSeatCapacity,
   getSeatUpgrade,
   getServiceCapacity,
@@ -32,12 +36,14 @@ import {
   getStoreGrade,
   hireEmployee,
   hireManager,
+  HEADQUARTERS_POLICY,
   HYGIENE_POLICY,
   INGREDIENTS,
   INTERIOR_UPGRADES,
   isAutoManageActive,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
+  LOGISTICS_LEVELS,
   MANAGER_POLICY,
   MENU_DEVELOPMENT,
   moveDistrict,
@@ -59,6 +65,7 @@ import {
   trainEmployee,
   upgradeInterior,
   upgradeKitchen,
+  upgradeLogistics,
   upgradeSeats,
   type BusinessState,
   type DistrictId,
@@ -1410,5 +1417,90 @@ describe("second store and branch profit and loss", () => {
     expect(result.districtId).toBe("downtown");
     expect(result.districtName).toBe("번화가 중심가");
     expect(result.netProfit).toBe(branchReport.netProfit);
+  });
+});
+
+describe("headquarters, logistics, and group purchasing", () => {
+  it("requires a second store and cash to establish headquarters", () => {
+    const initial = createInitialState();
+    expect(initial.headquarters).toEqual({ established: false, logisticsLevel: 0 });
+    expect(getLogisticsLevel(initial).level).toBe(0);
+    expect(getPurchaseDiscount(initial)).toBe(0);
+    const noBranch = establishHeadquarters(initial);
+    expect(noBranch.established).toBe(false);
+    expect(noBranch.reason).toContain("두 번째 매장");
+    const withBranch = openSecondBranch(initial, "station").state;
+    const poor = establishHeadquarters({ ...withBranch, cash: 10 });
+    expect(poor.established).toBe(false);
+    expect(poor.reason).toContain("비용");
+    const hq = establishHeadquarters(withBranch);
+    expect(hq.established).toBe(true);
+    expect(hq.state.cash).toBe(withBranch.cash - HEADQUARTERS_POLICY.openingCost);
+    expect(hq.state.headquarters).toEqual({ established: true, logisticsLevel: 0 });
+    expect(establishHeadquarters(hq.state).reason).toContain("이미");
+  });
+
+  it("upgrades logistics levels with cash and raises capacity and delivery speed", () => {
+    const withBranch = openSecondBranch(createInitialState(), "station").state;
+    const notReady = upgradeLogistics(withBranch);
+    expect(notReady.upgraded).toBe(false);
+    expect(notReady.reason).toContain("본사");
+    const hq = establishHeadquarters(withBranch).state;
+    expect(upgradeLogistics({ ...hq, cash: 10 }).reason).toContain("비용");
+    expect(getLogisticsLevel(hq).level).toBe(0);
+    expect(getIngredientCapacity(hq, INGREDIENTS[0])).toBe(INGREDIENTS[0].capacity);
+    const levelOne = upgradeLogistics(hq);
+    expect(levelOne.upgraded).toBe(true);
+    expect(levelOne.state.cash).toBe(hq.cash - LOGISTICS_LEVELS[1].upgradeCost);
+    expect(levelOne.state.headquarters.logisticsLevel).toBe(1);
+    expect(getPurchaseDiscount(levelOne.state)).toBe(LOGISTICS_LEVELS[1].purchaseDiscount);
+    expect(getIngredientCapacity(levelOne.state, INGREDIENTS[0])).toBeGreaterThan(
+      getIngredientCapacity(hq, INGREDIENTS[0]),
+    );
+    const levelTwo = upgradeLogistics(levelOne.state);
+    expect(levelTwo.upgraded).toBe(true);
+    expect(levelTwo.state.headquarters.logisticsLevel).toBe(2);
+    expect(getLogisticsLevel(levelTwo.state).deliverySpeedup).toBe(1);
+    expect(getIngredientCapacity(levelTwo.state, INGREDIENTS[0])).toBeGreaterThan(
+      getIngredientCapacity(levelOne.state, INGREDIENTS[0]),
+    );
+    expect(upgradeLogistics(levelTwo.state).reason).toContain("최고");
+  });
+
+  it("applies group purchase discounts to immediate buys and supplier orders", () => {
+    const initial = createInitialState();
+    const hq = establishHeadquarters(openSecondBranch(initial, "station").state).state;
+    const groupBuy = upgradeLogistics(hq).state;
+    const discount = LOGISTICS_LEVELS[1].purchaseDiscount;
+    const bought = buyIngredient(groupBuy, "rice", 10);
+    expect(bought.purchased).toBe(10);
+    expect(bought.cost).toBeCloseTo(10 * INGREDIENTS[0].unitCost * (1 - discount), 5);
+    expect(bought.state.cash).toBeCloseTo(groupBuy.cash - bought.cost, 5);
+    const baseOrder = placeSupplierOrder(hq, "pork", 20);
+    expect(baseOrder.order?.unitPrice).toBeCloseTo(2.1, 5);
+    expect(baseOrder.order?.baseArrivesOn).toBe(3);
+    const groupOrder = placeSupplierOrder(groupBuy, "pork", 20);
+    expect(groupOrder.order?.unitPrice).toBeCloseTo(2.1 * (1 - discount), 5);
+    expect(groupOrder.order?.totalCost).toBeCloseTo(20 * 2.1 * (1 - discount), 5);
+    expect(groupOrder.order?.baseArrivesOn).toBe(3);
+    const central = upgradeLogistics(groupBuy).state;
+    const centralOrder = placeSupplierOrder(central, "pork", 20);
+    expect(centralOrder.order?.unitPrice).toBeCloseTo(
+      Math.round(2.1 * (1 - LOGISTICS_LEVELS[2].purchaseDiscount) * 100) / 100,
+      5,
+    );
+    expect(centralOrder.order?.baseArrivesOn).toBe(2);
+    const riceCapacity = getIngredientCapacity(central, INGREDIENTS[0]);
+    expect(riceCapacity).toBeGreaterThan(INGREDIENTS[0].capacity);
+    const bulk = buyIngredient(central, "rice", 500);
+    expect(bulk.purchased).toBe(riceCapacity - 100);
+  });
+
+  it("shares headquarters benefits with the second store", () => {
+    const withBranch = openSecondBranch(createInitialState(), "station").state;
+    const hq = upgradeLogistics(establishHeadquarters(withBranch).state).state;
+    const next = runBusinessDay(hq);
+    expect(next.secondBranch?.headquarters).toEqual(next.headquarters);
+    expect(next.history[0].branchResults).toHaveLength(1);
   });
 });

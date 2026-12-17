@@ -14,13 +14,16 @@ import {
   ECONOMY,
   estimateCustomerDemand,
   estimateWaitMinutes,
+  establishHeadquarters,
   EXPIRY_POLICY,
   getBrandAverageRating,
   getDistrict,
   getEffectiveMenuPrice,
+  getIngredientCapacity,
   getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
+  getLogisticsLevel,
   getMenuCost,
   getNextStoreGrade,
   getSeatCapacity,
@@ -30,12 +33,14 @@ import {
   getStoreGrade,
   hireEmployee,
   hireManager,
+  HEADQUARTERS_POLICY,
   HYGIENE_POLICY,
   INGREDIENTS,
   INTERIOR_UPGRADES,
   isAutoManageActive,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
+  LOGISTICS_LEVELS,
   MANAGER_POLICY,
   MENU_DEVELOPMENT,
   moveDistrict,
@@ -57,6 +62,7 @@ import {
   trainEmployee,
   upgradeInterior,
   upgradeKitchen,
+  upgradeLogistics,
   upgradeSeats,
   type BusinessState,
   type DailyReport,
@@ -106,6 +112,10 @@ app.innerHTML = `
       <section class="panel branch-panel">
         <div class="section-heading"><div><p class="eyebrow">SECOND STORE</p><h2>두 번째 매장과 지점별 손익</h2></div><span class="grade-badge" id="branchBadge">-</span></div>
         <div id="branchPanel"></div>
+      </section>
+      <section class="hq-panel panel">
+        <div class="section-heading"><div><p class="eyebrow">HEADQUARTERS</p><h2>본사·물류·공동 구매</h2></div><span class="grade-badge" id="hqBadge">-</span></div>
+        <div id="hqPanel"></div>
       </section>
       <section class="report-card">
         <div class="section-heading"><div><p class="eyebrow">DAILY REPORT</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
@@ -248,7 +258,8 @@ function renderMenus(): string {
 function renderIngredients(): string {
   return INGREDIENTS.map((definition) => {
     const stock = state.ingredients.find((item) => item.id === definition.id)?.quantity ?? 0;
-    const percentage = Math.min(100, (stock / definition.capacity) * 100);
+    const capacity = getIngredientCapacity(state, definition);
+    const percentage = Math.min(100, (stock / capacity) * 100);
     const nextBatch = state.ingredientBatches
       .filter((batch) => batch.ingredientId === definition.id && batch.quantity > 0)
       .sort((a, b) => a.expiresOn - b.expiresOn)[0];
@@ -264,7 +275,7 @@ function renderIngredients(): string {
     const orderQuantity = rule?.orderQuantity ?? 0;
     return `
       <article class="ingredient-item">
-        <div class="ingredient-top"><strong>${definition.name}</strong><span>${stock} / ${definition.capacity} ${definition.unit}</span></div>
+        <div class="ingredient-top"><strong>${definition.name}</strong><span>${stock} / ${capacity} ${definition.unit}</span></div>
         <div class="stock-track"><span style="width:${percentage}%"></span></div>
         <div class="ingredient-bottom">
           <small>구매 단가 ${money(definition.unitCost)} · ${expiryLabel}</small>
@@ -366,6 +377,32 @@ function renderReport(report: DailyReport): string {
       <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
+  `;
+}
+
+function renderHqPanel(): string {
+  if (!state.headquarters.established) {
+    return `
+      <div class="hq-card">
+        <p class="hint">두 번째 매장을 연 뒤 본사를 설립하면 공동 구매와 물류 투자를 할 수 있어. 설립비는 ${money(HEADQUARTERS_POLICY.openingCost)}이야.</p>
+        <button class="buy-button" data-establish-hq ${state.secondBranch ? "" : "disabled"}>본사 설립 · ${money(HEADQUARTERS_POLICY.openingCost)}</button>
+        <small>${state.secondBranch ? "본사를 세우면 공동 구매와 물류 시설을 단계별로 투자할 수 있어." : "2호점을 먼저 개설해야 본사를 설립할 수 있어."}</small>
+      </div>
+    `;
+  }
+  const level = getLogisticsLevel(state);
+  const next = LOGISTICS_LEVELS.find((item) => item.level === level.level + 1);
+  return `
+    <div class="hq-summary">
+      <div><small>공동 구매 할인</small><strong>${Math.round(level.purchaseDiscount * 100)}%</strong></div>
+      <div><small>창고 한도 보너스</small><strong>+${Math.round(level.capacityBonus * 100)}%</strong></div>
+      <div><small>납품 단축</small><strong>${level.deliverySpeedup}일</strong></div>
+    </div>
+    <div class="hq-card">
+      <div class="branch-top"><strong>${escapeHtml(level.name)}</strong><span>본사 설립 완료</span></div>
+      <small>${escapeHtml(level.description)}</small>
+      <button class="buy-button" data-upgrade-logistics ${next ? "" : "disabled"}>${next ? `${escapeHtml(next.name)} 투자 · ${money(next.upgradeCost)}` : "최고 단계"}</button>
+    </div>
   `;
 }
 
@@ -539,6 +576,8 @@ function render(): void {
     ? `${getDistrict(state.secondBranch).name} · 영업 중`
     : "미개설";
   $("#branchPanel").innerHTML = renderBranchPanel();
+  $("#hqBadge").textContent = state.headquarters.established ? getLogisticsLevel(state).name : "미설립";
+  $("#hqPanel").innerHTML = renderHqPanel();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
   const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
@@ -840,6 +879,24 @@ $("#districtList").addEventListener("click", (event) => {
   state = result.state;
   if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어.");
   render();
+});
+
+$("#hqPanel").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.closest("[data-establish-hq]")) {
+    const result = establishHeadquarters(state);
+    state = result.state;
+    if (!result.established) showMessage(result.reason ?? "본사를 설립할 수 없어.");
+    render();
+    return;
+  }
+  if (target.closest("[data-upgrade-logistics]")) {
+    const result = upgradeLogistics(state);
+    state = result.state;
+    if (!result.upgraded) showMessage(result.reason ?? "물류 시설을 투자할 수 없어.");
+    render();
+  }
 });
 
 $("#branchPanel").addEventListener("click", (event) => {

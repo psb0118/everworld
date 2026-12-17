@@ -213,6 +213,7 @@ export interface BusinessState {
   districtId: DistrictId;
   staff: number;
   employees: Employee[];
+  headquarters: HeadquartersState;
   manager: Manager | null;
   autoManage: boolean;
   competitorPrice: number;
@@ -272,6 +273,21 @@ export interface Manager {
   name: string;
   dailyWage: number;
   hiredOn: number;
+}
+
+export interface HeadquartersState {
+  established: boolean;
+  logisticsLevel: number;
+}
+
+export interface LogisticsLevel {
+  level: number;
+  name: string;
+  upgradeCost: number;
+  purchaseDiscount: number;
+  capacityBonus: number;
+  deliverySpeedup: number;
+  description: string;
 }
 
 export const ECONOMY = {
@@ -341,6 +357,40 @@ export const SECOND_STORE_POLICY = {
   name: "에버월드 2호점",
   openingCost: 4_000,
 } as const;
+
+export const HEADQUARTERS_POLICY = {
+  openingCost: 2_500,
+} as const;
+
+export const LOGISTICS_LEVELS: readonly LogisticsLevel[] = [
+  {
+    level: 0,
+    name: "물류 미구축",
+    upgradeCost: 0,
+    purchaseDiscount: 0,
+    capacityBonus: 0,
+    deliverySpeedup: 0,
+    description: "본사는 세웠지만 아직 물류 투자가 없어.",
+  },
+  {
+    level: 1,
+    name: "공동 구매",
+    upgradeCost: 1_200,
+    purchaseDiscount: 0.1,
+    capacityBonus: 0.2,
+    deliverySpeedup: 0,
+    description: "두 매장의 재료를 함께 구매해 구매 비용이 10% 줄고 창고 한도가 20% 늘어.",
+  },
+  {
+    level: 2,
+    name: "중앙 물류센터",
+    upgradeCost: 2_000,
+    purchaseDiscount: 0.15,
+    capacityBonus: 0.35,
+    deliverySpeedup: 1,
+    description: "구매 비용이 15% 줄고 창고 한도가 35% 늘며, 모든 공급업체 납품이 하루 빨라져.",
+  },
+] as const;
 
 export const COOKING = {
   baseMinutes: 6,
@@ -622,6 +672,7 @@ export function createInitialState(): BusinessState {
     districtId: STARTING_DISTRICT_ID,
     staff: ECONOMY.startingStaff,
     employees,
+    headquarters: { established: false, logisticsLevel: 0 },
     manager: null,
     autoManage: false,
     competitorPrice: 14,
@@ -1132,6 +1183,64 @@ export function getBrandAverageRating(state: BusinessState): number {
   return Math.round((state.brandRatingTotal / state.brandReviewCount) * 10) / 10;
 }
 
+export function getLogisticsLevel(state: BusinessState): LogisticsLevel {
+  const level = state.headquarters.established ? state.headquarters.logisticsLevel : 0;
+  const matched = LOGISTICS_LEVELS.find((item) => item.level === level);
+  if (!matched) throw new Error(`알 수 없는 물류 단계: ${level}`);
+  return matched;
+}
+
+export function getPurchaseDiscount(state: BusinessState): number {
+  return getLogisticsLevel(state).purchaseDiscount;
+}
+
+export function getIngredientCapacity(state: BusinessState, definition: IngredientDefinition): number {
+  const bonus = getLogisticsLevel(state).capacityBonus;
+  return Math.round(definition.capacity * (1 + bonus));
+}
+
+export function establishHeadquarters(
+  state: BusinessState,
+): { state: BusinessState; established: boolean; reason?: string } {
+  if (state.headquarters.established) return { state, established: false, reason: "이미 본사가 있습니다." };
+  if (!state.secondBranch) {
+    return { state, established: false, reason: "두 번째 매장을 먼저 열어야 본사를 설립할 수 있습니다." };
+  }
+  if (state.cash < HEADQUARTERS_POLICY.openingCost) {
+    return { state, established: false, reason: "본사 설립 비용이 부족합니다." };
+  }
+  return {
+    state: {
+      ...state,
+      cash: state.cash - HEADQUARTERS_POLICY.openingCost,
+      headquarters: { established: true, logisticsLevel: 0 },
+    },
+    established: true,
+  };
+}
+
+export function upgradeLogistics(
+  state: BusinessState,
+): { state: BusinessState; upgraded: boolean; reason?: string } {
+  if (!state.headquarters.established) {
+    return { state, upgraded: false, reason: "본사를 먼저 설립해 주세요." };
+  }
+  const current = getLogisticsLevel(state);
+  const next = LOGISTICS_LEVELS.find((item) => item.level === current.level + 1);
+  if (!next) return { state, upgraded: false, reason: "물류 시설이 이미 최고 단계입니다." };
+  if (state.cash < next.upgradeCost) {
+    return { state, upgraded: false, reason: "물류 투자 비용이 부족합니다." };
+  }
+  return {
+    state: {
+      ...state,
+      cash: state.cash - next.upgradeCost,
+      headquarters: { ...state.headquarters, logisticsLevel: next.level },
+    },
+    upgraded: true,
+  };
+}
+
 export function isAutoManageActive(state: BusinessState): boolean {
   return state.manager !== null && state.autoManage;
 }
@@ -1228,11 +1337,13 @@ export function buyIngredient(
   const reservedIncoming = state.supplierOrders
     .filter((order) => order.ingredientId === ingredientId && order.status === "pending")
     .reduce((sum, order) => sum + order.quantity, 0);
-  const availableSpace = Math.max(0, definition.capacity - current - reservedIncoming);
-  const affordable = Math.floor(state.cash / definition.unitCost);
+  const capacity = getIngredientCapacity(state, definition);
+  const availableSpace = Math.max(0, capacity - current - reservedIncoming);
+  const unitCost = definition.unitCost * (1 - getPurchaseDiscount(state));
+  const affordable = Math.floor(state.cash / unitCost);
   const requestedQuantity = Number.isFinite(quantity) ? Math.max(0, Math.floor(quantity)) : 0;
   const purchased = Math.min(availableSpace, requestedQuantity, affordable);
-  const cost = purchased * definition.unitCost;
+  const cost = Math.round(purchased * unitCost * 100) / 100;
   if (purchased === 0) return { state, purchased: 0, cost: 0 };
 
   const batch: IngredientBatch = {
@@ -1272,9 +1383,11 @@ export function placeSupplierOrder(
   const pendingQuantity = state.supplierOrders
     .filter((order) => order.ingredientId === ingredientId && order.status === "pending")
     .reduce((sum, order) => sum + order.quantity, 0);
-  const freeCapacity = Math.max(0, definition.capacity - getStock(state, ingredientId) - pendingQuantity);
+  const capacity = getIngredientCapacity(state, definition);
+  const freeCapacity = Math.max(0, capacity - getStock(state, ingredientId) - pendingQuantity);
   const supplierState = state.suppliers.find((item) => item.supplierId === supplier.id);
-  const unitPrice = supplierState?.unitPrice ?? supplier.unitPrice;
+  const listedPrice = supplierState?.unitPrice ?? supplier.unitPrice;
+  const unitPrice = Math.round(listedPrice * (1 - getPurchaseDiscount(state)) * 100) / 100;
   const reliability = supplierState?.reliability ?? supplier.reliability;
   const affordable = Math.floor(state.cash / unitPrice);
   const orderedQuantity = Math.min(requested, freeCapacity, affordable);
@@ -1289,7 +1402,8 @@ export function placeSupplierOrder(
   const totalCost = Math.round(orderedQuantity * unitPrice * 100) / 100;
   const supplierIndex = Math.max(0, SUPPLIERS.findIndex((item) => item.id === supplier.id));
   const delayDays = calculateDelayDays(reliability, supplierIndex, state.day);
-  const baseArrivesOn = state.day + supplier.deliveryDays;
+  const deliveryDays = Math.max(1, supplier.deliveryDays - getLogisticsLevel(state).deliverySpeedup);
+  const baseArrivesOn = state.day + deliveryDays;
   const order: SupplierOrder = {
     id: "order-" + state.day + "-" + ingredientId + "-" + (state.supplierOrders.length + 1),
     supplierId: supplier.id,
@@ -1717,6 +1831,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   const branchInput: BusinessState = {
     ...state.secondBranch,
     cash: mainNext.cash,
+    headquarters: { ...state.headquarters },
     secondBranch: null,
   };
   const branchNext = runSingleBusinessDay(branchInput);
