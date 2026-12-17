@@ -14,16 +14,19 @@ import {
   estimateCustomerDemand,
   estimateWaitMinutes,
   EXPIRY_POLICY,
+  getBrandAverageRating,
   getDistrict,
   getEffectiveMenuPrice,
   getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
   getMenuCost,
+  getNextStoreGrade,
   getSeatCapacity,
   getSeatUpgrade,
   getServiceScore,
   getStaffRole,
+  getStoreGrade,
   hireEmployee,
   HYGIENE_POLICY,
   INGREDIENTS,
@@ -41,6 +44,7 @@ import {
   setExpiryResponse,
   setMenuPrice,
   STAFF_POLICY,
+  STORE_GRADES,
   SUPPLIERS,
   trainEmployee,
   upgradeInterior,
@@ -65,7 +69,7 @@ app.innerHTML = `
     <a class="brand" href="#" aria-label="EVERWORLD 홈">EVERWORLD <span>BUSINESS</span></a>
     <div class="top-metrics">
       <div><small>보유 현금</small><strong id="cashValue">-</strong></div>
-      <div><small>평판</small><strong id="reputationValue">-</strong></div>
+      <div><small>브랜드 평판</small><strong id="reputationValue">-</strong></div>
       <div><small>영업일</small><strong id="dayValue">-</strong></div>
     </div>
   </header>
@@ -79,6 +83,17 @@ app.innerHTML = `
         <div class="scene-heading"><div><p class="eyebrow">STORE VIEW</p><h2>에버월드 식당</h2></div><span class="scene-caption">나의 첫 번째 매장</span></div>
         <div id="storeScene" class="store-scene" aria-label="식당 내부 3D 장면"></div>
         <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>DAY <b id="sceneDay">1</b></span></div>
+      </section>
+      <section class="panel brand-panel">
+        <div class="section-heading"><div><p class="eyebrow">BRAND & GRADE</p><h2>매장 등급과 브랜드 평판</h2></div><span class="grade-badge" id="storeGradeBadge">-</span></div>
+        <div class="brand-summary">
+          <div><small>브랜드 평판</small><strong id="brandReputation">-</strong></div>
+          <div><small>누적 리뷰</small><strong id="brandReviewCount">-</strong></div>
+          <div><small>브랜드 평균 평점</small><strong id="brandAverageRating">-</strong></div>
+        </div>
+        <div class="grade-progress"><span id="gradeProgressBar"></span></div>
+        <p id="gradeNextText" class="hint">-</p>
+        <div id="gradeList" class="grade-list"></div>
       </section>
       <section class="report-card">
         <div class="section-heading"><div><p class="eyebrow">DAILY REPORT</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
@@ -298,6 +313,7 @@ function renderReport(report: DailyReport): string {
     .join(" · ");
   const kitchenLabel = `주방 ${report.kitchenMinutesUsed} / ${report.kitchenMinutesCapacity}분 조리${report.kitchenLimited ? " · 처리량 한도" : ""}`;
   const experienceLabel = `위생 ${report.hygieneAfter.toFixed(1)} · 서비스 ${report.serviceScore} · 대기 ${report.waitMinutes}분 · 리뷰 ${report.reviewRating.toFixed(1)}/5`;
+  const brandLabel = `매장 등급 ${escapeHtml(report.storeGrade)} · 누적 리뷰 ${report.brandReviewCount}개 · 브랜드 평점 ${report.brandAverageRating.toFixed(1)}/5`;
   const reviewLines = report.reviews
     .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
     .join("");
@@ -317,10 +333,23 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
+}
+
+function renderGrades(): string {
+  const current = getStoreGrade(state);
+  return STORE_GRADES.map((grade) => {
+    const active = grade.level === current.level;
+    return `
+      <article class="grade-item ${active ? "current" : ""} ${grade.level < current.level ? "reached" : ""}">
+        <div class="grade-top"><strong>${grade.level}등급 · ${escapeHtml(grade.name)}</strong><span>평판 ${grade.minReputation}+</span></div>
+        <small>손님 +${Math.round(grade.demandBonus * 100)}% · 리뷰 평점 +${grade.reviewBonus.toFixed(1)}${active ? " · 현재 등급" : ""}</small>
+      </article>
+    `;
+  }).join("");
 }
 
 function renderFacilities(): string {
@@ -397,6 +426,21 @@ function renderStaff(): string {
 function render(): void {
   $("#cashValue").textContent = money(state.cash);
   $("#reputationValue").textContent = `${Math.round(state.reputation)} / 100`;
+  const grade = getStoreGrade(state);
+  const nextGrade = getNextStoreGrade(state);
+  $("#storeGradeBadge").textContent = `${grade.level}등급 · ${grade.name}`;
+  $("#brandReputation").textContent = `${Math.round(state.reputation)} / 100`;
+  $("#brandReviewCount").textContent = `${state.brandReviewCount}개`;
+  $("#brandAverageRating").textContent =
+    state.brandReviewCount > 0 ? `${getBrandAverageRating(state).toFixed(1)} / 5` : "아직 없음";
+  $("#gradeNextText").textContent = nextGrade
+    ? `${nextGrade.name}까지 평판 ${Math.max(0, nextGrade.minReputation - state.reputation).toFixed(1)} 남았어. 다음 등급 혜택은 손님 +${Math.round(nextGrade.demandBonus * 100)}%, 리뷰 평점 +${nextGrade.reviewBonus.toFixed(1)}이야.`
+    : "최고 등급이야. 브랜드 평판을 유지해.";
+  const rangeStart = grade.minReputation;
+  const rangeEnd = nextGrade ? nextGrade.minReputation : 100;
+  const progress = rangeEnd > rangeStart ? ((state.reputation - rangeStart) / (rangeEnd - rangeStart)) * 100 : 100;
+  $("#gradeProgressBar").style.width = `${Math.max(0, Math.min(100, progress))}%`;
+  $("#gradeList").innerHTML = renderGrades();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
   const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);

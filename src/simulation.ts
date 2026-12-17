@@ -162,6 +162,9 @@ export interface DailyReport {
   netProfit: number;
   cashAfter: number;
   reputationAfter: number;
+  storeGrade: string;
+  brandReviewCount: number;
+  brandAverageRating: number;
   hygieneAfter: number;
   serviceScore: number;
   waitMinutes: number;
@@ -185,6 +188,8 @@ export interface BusinessState {
   day: number;
   cash: number;
   reputation: number;
+  brandReviewCount: number;
+  brandRatingTotal: number;
   hygiene: number;
   districtId: DistrictId;
   staff: number;
@@ -231,6 +236,14 @@ export interface InteriorUpgrade {
   demandBonus: number;
   reviewBonus: number;
   upgradeCost: number;
+}
+
+export interface StoreGrade {
+  level: number;
+  name: string;
+  minReputation: number;
+  demandBonus: number;
+  reviewBonus: number;
 }
 
 export const ECONOMY = {
@@ -280,6 +293,13 @@ export const INTERIOR_UPGRADES: readonly InteriorUpgrade[] = [
   { level: 1, name: "기본 인테리어", demandBonus: 0, reviewBonus: 0, upgradeCost: 0 },
   { level: 2, name: "아늑한 인테리어", demandBonus: 0.08, reviewBonus: 0.3, upgradeCost: 700 },
   { level: 3, name: "프리미엄 인테리어", demandBonus: 0.15, reviewBonus: 0.6, upgradeCost: 1_600 },
+] as const;
+
+export const STORE_GRADES: readonly StoreGrade[] = [
+  { level: 1, name: "동네 식당", minReputation: 0, demandBonus: 0, reviewBonus: 0 },
+  { level: 2, name: "인기 식당", minReputation: 55, demandBonus: 0.04, reviewBonus: 0.1 },
+  { level: 3, name: "명소 식당", minReputation: 70, demandBonus: 0.08, reviewBonus: 0.2 },
+  { level: 4, name: "대표 브랜드", minReputation: 85, demandBonus: 0.12, reviewBonus: 0.3 },
 ] as const;
 
 export const COOKING = {
@@ -554,6 +574,8 @@ export function createInitialState(): BusinessState {
     day: 1,
     cash: ECONOMY.startingCash,
     reputation: 50,
+    brandReviewCount: 0,
+    brandRatingTotal: 0,
     hygiene: HYGIENE_POLICY.starting,
     districtId: STARTING_DISTRICT_ID,
     staff: ECONOMY.startingStaff,
@@ -1043,6 +1065,28 @@ export function upgradeInterior(state: BusinessState): { state: BusinessState; u
   };
 }
 
+function findStoreGrade(reputation: number): StoreGrade {
+  const clamped = clamp(reputation, 0, 100);
+  const matched = STORE_GRADES.filter((item) => clamped >= item.minReputation);
+  const grade = matched[matched.length - 1] ?? STORE_GRADES[0];
+  if (!grade) throw new Error("매장 등급 기준이 없습니다.");
+  return grade;
+}
+
+export function getStoreGrade(state: BusinessState): StoreGrade {
+  return findStoreGrade(state.reputation);
+}
+
+export function getNextStoreGrade(state: BusinessState): StoreGrade | null {
+  const current = findStoreGrade(state.reputation);
+  return STORE_GRADES.find((item) => item.level === current.level + 1) ?? null;
+}
+
+export function getBrandAverageRating(state: BusinessState): number {
+  if (state.brandReviewCount <= 0) return 0;
+  return Math.round((state.brandRatingTotal / state.brandReviewCount) * 10) / 10;
+}
+
 export function buyIngredient(
   state: BusinessState,
   ingredientId: IngredientId,
@@ -1158,9 +1202,12 @@ export function estimateCustomerDemand(state: BusinessState): number {
   const weightedPriceFactor = (totalWeight / totalPopularity) * trafficFactor;
   const reputationFactor = 0.65 + state.reputation / 125;
   const interiorFactor = 1 + getInteriorUpgrade(state).demandBonus;
+  const brandFactor = 1 + getStoreGrade(state).demandBonus;
   return Math.max(
     0,
-    Math.round(ECONOMY.baseCustomers * weightedPriceFactor * reputationFactor * state.economyIndex * interiorFactor),
+    Math.round(
+      ECONOMY.baseCustomers * weightedPriceFactor * reputationFactor * state.economyIndex * interiorFactor * brandFactor,
+    ),
   );
 }
 
@@ -1196,6 +1243,7 @@ export function calculateReviewRating(
   serviceScore: number,
   waitMinutes: number,
   interiorBonus = 0,
+  brandBonus = 0,
 ): number {
   const hygieneScore = clamp(hygiene, 0, 100);
   const service = clamp(serviceScore, 0, 100);
@@ -1204,7 +1252,7 @@ export function calculateReviewRating(
     hygieneScore * SERVICE_POLICY.hygieneWeight +
     service * SERVICE_POLICY.serviceWeight +
     waitScore * SERVICE_POLICY.waitWeight;
-  return Math.round(clamp(total / 20 + interiorBonus, 1, 5) * 10) / 10;
+  return Math.round(clamp(total / 20 + interiorBonus + brandBonus, 1, 5) * 10) / 10;
 }
 
 function createReviews(day: number, rating: number): CustomerReview[] {
@@ -1404,6 +1452,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     serviceScore,
     waitMinutes,
     getInteriorUpgrade(workingState).reviewBonus,
+    getStoreGrade(workingState).reviewBonus,
   );
   const reviews = createReviews(state.day, reviewRating);
 
@@ -1413,6 +1462,11 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   reputationAfter += (reviewRating - 3.5) * 0.8;
   if (hygiene < HYGIENE_POLICY.lowThreshold) reputationAfter -= 0.8;
   reputationAfter = clamp(Math.round(reputationAfter * 10) / 10, 0, 100);
+  const storeGrade = findStoreGrade(reputationAfter).name;
+  const brandReviewCount = state.brandReviewCount + reviews.length;
+  const brandRatingTotal =
+    state.brandRatingTotal + reviews.reduce((sum, review) => sum + review.rating, 0);
+  const brandAverageRating = Math.round((brandRatingTotal / brandReviewCount) * 10) / 10;
 
   const day = state.day + 1;
   const competitorPrice = calculateCompetitorPrice(day, getDistrict(workingState));
@@ -1467,6 +1521,9 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     netProfit,
     cashAfter: workingState.cash + cashFlow,
     reputationAfter,
+    storeGrade,
+    brandReviewCount,
+    brandAverageRating,
     hygieneAfter: hygiene,
     serviceScore,
     waitMinutes,
@@ -1490,6 +1547,8 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     day,
     cash: workingState.cash + cashFlow,
     reputation: reputationAfter,
+    brandReviewCount,
+    brandRatingTotal,
     hygiene,
     ingredients,
     ingredientBatches,

@@ -15,17 +15,20 @@ import {
   estimateCustomerDemand,
   estimateWaitMinutes,
   EXPIRY_POLICY,
+  getBrandAverageRating,
   getDistrict,
   getEffectiveMenuPrice,
   getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
   getMenuCost,
+  getNextStoreGrade,
   getSeatCapacity,
   getSeatUpgrade,
   getServiceCapacity,
   getServiceScore,
   getStaffRole,
+  getStoreGrade,
   hireEmployee,
   HYGIENE_POLICY,
   INGREDIENTS,
@@ -44,6 +47,7 @@ import {
   setExpiryResponse,
   setMenuPrice,
   STAFF_POLICY,
+  STORE_GRADES,
   SUPPLIERS,
   trainEmployee,
   upgradeInterior,
@@ -1137,5 +1141,80 @@ describe("seat, kitchen, and interior facility upgrades", () => {
     expect(second.state.interiorLevel).toBe(3);
     expect(upgradeInterior(second.state).reason).toContain("최고");
     expect(upgradeInterior({ ...initial, cash: 10 }).reason).toContain("비용");
+  });
+});
+
+describe("store grade and brand reputation", () => {
+  it("starts at grade 1 and maps reputation to store grades", () => {
+    const initial = createInitialState();
+    expect(initial.brandReviewCount).toBe(0);
+    expect(initial.brandRatingTotal).toBe(0);
+    expect(getBrandAverageRating(initial)).toBe(0);
+    expect(getStoreGrade(initial).level).toBe(1);
+    expect(getStoreGrade(initial).name).toBe(STORE_GRADES[0].name);
+    expect(getStoreGrade(initial).demandBonus).toBe(0);
+    expect(getStoreGrade(initial).reviewBonus).toBe(0);
+    expect(getNextStoreGrade(initial)?.minReputation).toBe(55);
+    expect(getStoreGrade({ ...initial, reputation: 54.9 }).level).toBe(1);
+    expect(getStoreGrade({ ...initial, reputation: 55 }).level).toBe(2);
+    expect(getStoreGrade({ ...initial, reputation: 70 }).level).toBe(3);
+    expect(getStoreGrade({ ...initial, reputation: 85 }).level).toBe(4);
+    expect(getNextStoreGrade({ ...initial, reputation: 85 })).toBeNull();
+    const thresholds = STORE_GRADES.map((grade) => grade.minReputation);
+    expect(thresholds).toEqual([...thresholds].sort((a, b) => a - b));
+    expect(new Set(thresholds).size).toBe(STORE_GRADES.length);
+  });
+
+  it("applies grade demand and review bonuses", () => {
+    const initial = createInitialState();
+    const popular = { ...initial, reputation: 60 };
+    const top = { ...initial, reputation: 90 };
+    expect(getStoreGrade(popular).level).toBe(2);
+    expect(getStoreGrade(popular).demandBonus).toBeGreaterThan(0);
+    expect(getStoreGrade(popular).reviewBonus).toBeGreaterThan(0);
+    expect(estimateCustomerDemand(popular)).toBeGreaterThan(estimateCustomerDemand(initial));
+    expect(estimateCustomerDemand(top)).toBeGreaterThan(estimateCustomerDemand(popular));
+    const baseRating = calculateReviewRating(70, 62, 3);
+    expect(calculateReviewRating(70, 62, 3, 0, getStoreGrade(popular).reviewBonus)).toBeGreaterThan(baseRating);
+    const report = runBusinessDay(popular).history[0];
+    expect(report.reviewRating).toBe(
+      calculateReviewRating(
+        report.hygieneAfter,
+        report.serviceScore,
+        report.waitMinutes,
+        0,
+        getStoreGrade(popular).reviewBonus,
+      ),
+    );
+    expect(report.storeGrade).toBe(getStoreGrade({ ...popular, reputation: report.reputationAfter }).name);
+  });
+
+  it("tracks cumulative brand reviews and updates grade when reputation rises", () => {
+    const initial = createInitialState();
+    const dayOne = runBusinessDay(initial);
+    const firstReport = dayOne.history[0];
+    expect(dayOne.brandReviewCount).toBe(2);
+    expect(firstReport.brandReviewCount).toBe(2);
+    expect(firstReport.brandAverageRating).toBe(firstReport.reviewRating);
+    expect(getBrandAverageRating(dayOne)).toBe(firstReport.brandAverageRating);
+    expect(dayOne.brandRatingTotal).toBeCloseTo(
+      firstReport.reviews.reduce((sum, review) => sum + review.rating, 0),
+      5,
+    );
+
+    const dayTwo = runBusinessDay(dayOne);
+    expect(dayTwo.brandReviewCount).toBe(4);
+    expect(dayTwo.history[0].brandReviewCount).toBe(4);
+    expect(dayTwo.brandRatingTotal).toBeCloseTo(
+      dayOne.brandRatingTotal + dayTwo.history[0].reviews.reduce((sum, review) => sum + review.rating, 0),
+      5,
+    );
+    expect(getBrandAverageRating(dayTwo)).toBeGreaterThan(0);
+    expect(getBrandAverageRating(dayTwo)).toBeLessThanOrEqual(5);
+
+    const rising = runBusinessDay({ ...initial, reputation: 54.9, hygiene: 90 });
+    expect(rising.reputation).toBeGreaterThanOrEqual(55);
+    expect(getStoreGrade(rising).level).toBe(2);
+    expect(rising.history[0].storeGrade).toBe(getStoreGrade(rising).name);
   });
 });
