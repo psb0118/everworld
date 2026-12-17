@@ -8,6 +8,7 @@ import {
   createInitialState,
   developMenu,
   dismissEmployee,
+  dismissManager,
   DISTRICT_POLICY,
   DISTRICTS,
   ECONOMY,
@@ -28,17 +29,21 @@ import {
   getStaffRole,
   getStoreGrade,
   hireEmployee,
+  hireManager,
   HYGIENE_POLICY,
   INGREDIENTS,
   INTERIOR_UPGRADES,
+  isAutoManageActive,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
+  MANAGER_POLICY,
   MENU_DEVELOPMENT,
   moveDistrict,
   placeSupplierOrder,
   removeMenu,
   runBusinessDay,
   SEAT_UPGRADES,
+  setAutoManage,
   setAutoOrderRule,
   setEmployeeWage,
   setExpiryResponse,
@@ -141,6 +146,11 @@ app.innerHTML = `
             <button id="hireKitchen" class="buy-button">주방 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}</button>
           </div>
           <p class="hint">홀 직원은 손님 응대를, 주방 직원은 조리 시간을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해.</p>
+        </div>
+        <div class="control-block">
+          <div class="control-label"><span>매니저</span><strong id="managerValue">-</strong></div>
+          <div id="managerPanel" class="manager-panel"></div>
+          <p class="hint">매니저를 고용하면 하루 급여 ${money(MANAGER_POLICY.dailyWage)}이 나가고 자동 운영을 켤 수 있어. 자동 운영 중에는 위생이 ${MANAGER_POLICY.autoCleanThreshold} 미만이면 자동 청소하고, 임박 재료 할인과 긴급 메뉴 조정을 대신 적용해.</p>
         </div>
         <div class="control-block">
           <div class="control-label"><span>시설 개선</span><strong id="facilityValue">-</strong></div>
@@ -314,6 +324,9 @@ function renderReport(report: DailyReport): string {
   const kitchenLabel = `주방 ${report.kitchenMinutesUsed} / ${report.kitchenMinutesCapacity}분 조리${report.kitchenLimited ? " · 처리량 한도" : ""}`;
   const experienceLabel = `위생 ${report.hygieneAfter.toFixed(1)} · 서비스 ${report.serviceScore} · 대기 ${report.waitMinutes}분 · 리뷰 ${report.reviewRating.toFixed(1)}/5`;
   const brandLabel = `매장 등급 ${escapeHtml(report.storeGrade)} · 누적 리뷰 ${report.brandReviewCount}개 · 브랜드 평점 ${report.brandAverageRating.toFixed(1)}/5`;
+  const managerLabel = (report.managerActions ?? []).length
+    ? `매니저 자동 운영: ${report.managerActions.map(escapeHtml).join(" · ")}`
+    : "";
   const reviewLines = report.reviews
     .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
     .join("");
@@ -333,9 +346,28 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
+  `;
+}
+
+function renderManager(): string {
+  if (!state.manager) {
+    return `
+      <div class="manager-empty">
+        <small>아직 매니저가 없어. 고용비 ${money(MANAGER_POLICY.hiringCost)} · 하루 급여 ${money(MANAGER_POLICY.dailyWage)}</small>
+        <button class="buy-button" data-hire-manager>매니저 고용 · ${money(MANAGER_POLICY.hiringCost)}</button>
+      </div>
+    `;
+  }
+  const active = isAutoManageActive(state);
+  return `
+    <div class="manager-card">
+      <div class="manager-top"><strong>${escapeHtml(state.manager.name)} 매니저</strong><small>하루 ${money(state.manager.dailyWage)} · ${state.manager.hiredOn}일차 고용</small></div>
+      <label class="toggle-row"><input type="checkbox" data-toggle-auto-manage ${state.autoManage ? "checked" : ""}><span><b>매장 자동 운영</b><small>${active ? `자동 운영 중: 위생이 ${MANAGER_POLICY.autoCleanThreshold} 미만이면 자동 청소하고, 할인·긴급 조정을 자동 적용해.` : "켜면 매니저가 청소와 임박 재료 할인, 긴급 메뉴 조정을 대신 처리해."}</small></span></label>
+      <button class="menu-delete" data-dismiss-manager>매니저 해고</button>
+    </div>
   `;
 }
 
@@ -449,8 +481,15 @@ function render(): void {
   const staffFull = state.employees.length >= STAFF_POLICY.maxStaff;
   $<HTMLButtonElement>("#hireService").disabled = staffFull;
   $<HTMLButtonElement>("#hireKitchen").disabled = staffFull;
-  $<HTMLInputElement>("#discountExpiring").checked = state.discountExpiring;
-  $<HTMLInputElement>("#emergencyMenuAdjust").checked = state.emergencyMenuAdjust;
+  const autoActive = isAutoManageActive(state);
+  $<HTMLInputElement>("#discountExpiring").checked = state.discountExpiring || autoActive;
+  $<HTMLInputElement>("#discountExpiring").disabled = autoActive;
+  $<HTMLInputElement>("#emergencyMenuAdjust").checked = state.emergencyMenuAdjust || autoActive;
+  $<HTMLInputElement>("#emergencyMenuAdjust").disabled = autoActive;
+  $("#managerValue").textContent = state.manager
+    ? `${state.manager.name} · ${autoActive ? "자동 운영 중" : "자동 운영 꺼짐"}`
+    : "미고용";
+  $("#managerPanel").innerHTML = renderManager();
   $("#competitorValue").textContent = `${money(state.competitorPrice)} / 인`;
   $("#economyValue").textContent = `${Math.round(state.economyIndex * 100)}%`;
   $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}명`;
@@ -734,6 +773,33 @@ $("#districtList").addEventListener("click", (event) => {
   const result = moveDistrict(state, districtId);
   state = result.state;
   if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어.");
+  render();
+});
+
+$("#managerPanel").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target.closest("[data-hire-manager]")) {
+    const result = hireManager(state);
+    state = result.state;
+    if (!result.hired) showMessage(result.reason ?? "매니저를 고용할 수 없어.");
+    render();
+    return;
+  }
+  if (target.closest("[data-dismiss-manager]")) {
+    const result = dismissManager(state);
+    state = result.state;
+    if (!result.dismissed) showMessage(result.reason ?? "매니저를 해고할 수 없어.");
+    render();
+  }
+});
+
+$("#managerPanel").addEventListener("change", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || !target.matches("[data-toggle-auto-manage]")) return;
+  const result = setAutoManage(state, target.checked);
+  state = result.state;
+  if (!result.updated) showMessage(result.reason ?? "자동 운영을 바꿀 수 없어.");
   render();
 });
 

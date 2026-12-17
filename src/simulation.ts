@@ -156,6 +156,7 @@ export interface DailyReport {
   revenue: number;
   ingredientCost: number;
   wages: number;
+  managerActions: string[];
   rent: number;
   utilities: number;
   tax: number;
@@ -194,6 +195,8 @@ export interface BusinessState {
   districtId: DistrictId;
   staff: number;
   employees: Employee[];
+  manager: Manager | null;
+  autoManage: boolean;
   competitorPrice: number;
   economyIndex: number;
   ingredients: IngredientStock[];
@@ -244,6 +247,12 @@ export interface StoreGrade {
   minReputation: number;
   demandBonus: number;
   reviewBonus: number;
+}
+
+export interface Manager {
+  name: string;
+  dailyWage: number;
+  hiredOn: number;
 }
 
 export const ECONOMY = {
@@ -301,6 +310,13 @@ export const STORE_GRADES: readonly StoreGrade[] = [
   { level: 3, name: "명소 식당", minReputation: 70, demandBonus: 0.08, reviewBonus: 0.2 },
   { level: 4, name: "대표 브랜드", minReputation: 85, demandBonus: 0.12, reviewBonus: 0.3 },
 ] as const;
+
+export const MANAGER_POLICY = {
+  name: "한지훈",
+  hiringCost: 600,
+  dailyWage: 200,
+  autoCleanThreshold: 65,
+} as const;
 
 export const COOKING = {
   baseMinutes: 6,
@@ -580,6 +596,8 @@ export function createInitialState(): BusinessState {
     districtId: STARTING_DISTRICT_ID,
     staff: ECONOMY.startingStaff,
     employees,
+    manager: null,
+    autoManage: false,
     competitorPrice: 14,
     economyIndex: 1,
     ingredients: summarizeBatches(ingredientBatches),
@@ -780,7 +798,7 @@ function getExpiringSoonIngredients(state: BusinessState): Set<IngredientId> {
 }
 
 export function isMenuDiscounted(state: BusinessState, menu: MenuItem): boolean {
-  if (!state.discountExpiring) return false;
+  if (!state.discountExpiring && !isAutoManageActive(state)) return false;
   const expiringSoon = getExpiringSoonIngredients(state);
   return menu.recipe.some((part) => expiringSoon.has(part.ingredientId));
 }
@@ -1087,6 +1105,41 @@ export function getBrandAverageRating(state: BusinessState): number {
   return Math.round((state.brandRatingTotal / state.brandReviewCount) * 10) / 10;
 }
 
+export function isAutoManageActive(state: BusinessState): boolean {
+  return state.manager !== null && state.autoManage;
+}
+
+export function hireManager(state: BusinessState): { state: BusinessState; hired: boolean; reason?: string } {
+  if (state.manager) return { state, hired: false, reason: "이미 매니저가 있습니다." };
+  if (state.cash < MANAGER_POLICY.hiringCost) {
+    return { state, hired: false, reason: "매니저 고용 비용이 부족합니다." };
+  }
+  return {
+    state: {
+      ...state,
+      cash: state.cash - MANAGER_POLICY.hiringCost,
+      manager: { name: MANAGER_POLICY.name, dailyWage: MANAGER_POLICY.dailyWage, hiredOn: state.day },
+    },
+    hired: true,
+  };
+}
+
+export function dismissManager(state: BusinessState): { state: BusinessState; dismissed: boolean; reason?: string } {
+  if (!state.manager) return { state, dismissed: false, reason: "고용된 매니저가 없습니다." };
+  return { state: { ...state, manager: null, autoManage: false }, dismissed: true };
+}
+
+export function setAutoManage(
+  state: BusinessState,
+  enabled: boolean,
+): { state: BusinessState; updated: boolean; reason?: string } {
+  if (!state.manager) return { state, updated: false, reason: "매니저를 먼저 고용해 주세요." };
+  if (typeof enabled !== "boolean") {
+    return { state, updated: false, reason: "자동 운영 설정이 올바르지 않습니다." };
+  }
+  return { state: { ...state, autoManage: enabled }, updated: true };
+}
+
 export function buyIngredient(
   state: BusinessState,
   ingredientId: IngredientId,
@@ -1334,6 +1387,15 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     ingredientBatches: freshBatches,
     supplierOrders,
   };
+  const autoActive = isAutoManageActive(workingState);
+  let autoCleaned = false;
+  if (autoActive && workingState.hygiene < MANAGER_POLICY.autoCleanThreshold) {
+    const cleaned = cleanStore(workingState);
+    if (cleaned.cleaned) {
+      workingState = cleaned.state;
+      autoCleaned = true;
+    }
+  }
   const autoOrders: AutoOrderRecord[] = [];
   for (const rule of workingState.autoOrderRules) {
     if (!rule.enabled) continue;
@@ -1416,7 +1478,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     recordSale(menu, sale, sold);
   });
 
-  if (state.emergencyMenuAdjust && remainingCapacity > 0) {
+  if ((state.emergencyMenuAdjust || autoActive) && remainingCapacity > 0) {
     let unmetDemand = menuSales.reduce((sum, sale) => sum + Math.max(0, sale.wanted - sale.sold), 0);
     state.menus.forEach((menu, index) => {
       if (remainingCapacity <= 0 || unmetDemand <= 0) return;
@@ -1430,7 +1492,13 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     });
   }
 
-  const wages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
+  const wages =
+    state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0) +
+    (state.manager ? state.manager.dailyWage : 0);
+  const managerActions: string[] = [];
+  if (autoCleaned) managerActions.push("매장 자동 청소");
+  if (autoActive && discountAmount > 0) managerActions.push("임박 재료 할인");
+  if (autoActive && adjustedSales > 0) managerActions.push("긴급 메뉴 조정");
   const rent = getDistrict(workingState).dailyRent;
   const utilities = ECONOMY.dailyUtilities;
   // 식재료 구매 시 현금은 이미 차감된다. 따라서 손익에는 사용·폐기 원가를 반영하되,
@@ -1442,7 +1510,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   const serviceRatio = customersWanted === 0 ? 1 : customersServed / customersWanted;
   const hygiene = clamp(
     Math.round(
-      (state.hygiene - HYGIENE_POLICY.dailyDecay - (expiredQuantity > 0 ? HYGIENE_POLICY.wastePenalty : 0)) * 10,
+      (workingState.hygiene - HYGIENE_POLICY.dailyDecay - (expiredQuantity > 0 ? HYGIENE_POLICY.wastePenalty : 0)) * 10,
     ) / 10,
     0,
     100,
@@ -1515,6 +1583,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     revenue,
     ingredientCost,
     wages,
+    managerActions,
     rent,
     utilities,
     tax,

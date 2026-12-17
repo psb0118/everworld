@@ -9,6 +9,7 @@ import {
   createInitialState,
   developMenu,
   dismissEmployee,
+  dismissManager,
   DISTRICT_POLICY,
   DISTRICTS,
   ECONOMY,
@@ -30,11 +31,14 @@ import {
   getStaffRole,
   getStoreGrade,
   hireEmployee,
+  hireManager,
   HYGIENE_POLICY,
   INGREDIENTS,
   INTERIOR_UPGRADES,
+  isAutoManageActive,
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
+  MANAGER_POLICY,
   MENU_DEVELOPMENT,
   moveDistrict,
   placeSupplierOrder,
@@ -42,6 +46,7 @@ import {
   runBusinessDay,
   SEAT_POLICY,
   SEAT_UPGRADES,
+  setAutoManage,
   setAutoOrderRule,
   setEmployeeWage,
   setExpiryResponse,
@@ -1216,5 +1221,100 @@ describe("store grade and brand reputation", () => {
     expect(rising.reputation).toBeGreaterThanOrEqual(55);
     expect(getStoreGrade(rising).level).toBe(2);
     expect(rising.history[0].storeGrade).toBe(getStoreGrade(rising).name);
+  });
+});
+
+describe("manager hiring and automatic store operation", () => {
+  it("hires and dismisses a manager and gates auto mode on the manager", () => {
+    const initial = createInitialState();
+    expect(initial.manager).toBeNull();
+    expect(initial.autoManage).toBe(false);
+    expect(isAutoManageActive(initial)).toBe(false);
+    const blocked = setAutoManage(initial, true);
+    expect(blocked.updated).toBe(false);
+    expect(blocked.reason).toContain("매니저");
+    const hired = hireManager(initial);
+    expect(hired.hired).toBe(true);
+    expect(hired.state.manager?.name).toBe(MANAGER_POLICY.name);
+    expect(hired.state.manager?.dailyWage).toBe(MANAGER_POLICY.dailyWage);
+    expect(hired.state.cash).toBe(initial.cash - MANAGER_POLICY.hiringCost);
+    expect(isAutoManageActive(hired.state)).toBe(false);
+    expect(hireManager(hired.state).reason).toContain("이미");
+    expect(hireManager({ ...initial, cash: 10 }).reason).toContain("비용");
+    const auto = setAutoManage(hired.state, true);
+    expect(auto.updated).toBe(true);
+    expect(auto.state.autoManage).toBe(true);
+    expect(isAutoManageActive(auto.state)).toBe(true);
+    const dismissed = dismissManager(auto.state);
+    expect(dismissed.dismissed).toBe(true);
+    expect(dismissed.state.manager).toBeNull();
+    expect(dismissed.state.autoManage).toBe(false);
+    expect(dismissManager(initial).reason).toContain("없");
+  });
+
+  it("adds the manager daily wage to wages", () => {
+    const initial = createInitialState();
+    const baseReport = runBusinessDay({ ...initial, menus: [] }).history[0];
+    const hired = hireManager(initial).state;
+    const report = runBusinessDay({ ...hired, menus: [] }).history[0];
+    expect(report.wages).toBe(baseReport.wages + MANAGER_POLICY.dailyWage);
+    expect(report.managerActions).toEqual([]);
+  });
+
+  it("automatically cleans the store when hygiene is low while auto mode is on", () => {
+    const hired = hireManager(createInitialState()).state;
+    const auto = setAutoManage(hired, true).state;
+    const dirty: BusinessState = { ...auto, hygiene: 50, menus: [] };
+    const next = runBusinessDay(dirty);
+    expect(next.history[0].managerActions).toContain("매장 자동 청소");
+    expect(next.hygiene).toBeCloseTo(
+      50 + HYGIENE_POLICY.cleaningGain - HYGIENE_POLICY.dailyDecay,
+      5,
+    );
+    expect(next.cash).toBeCloseTo(
+      dirty.cash -
+        HYGIENE_POLICY.cleaningCost -
+        (230 + MANAGER_POLICY.dailyWage) -
+        ECONOMY.dailyRent -
+        ECONOMY.dailyUtilities,
+      5,
+    );
+    const manual = runBusinessDay({ ...dirty, autoManage: false });
+    expect(manual.history[0].managerActions).not.toContain("매장 자동 청소");
+    expect(manual.hygiene).toBeCloseTo(50 - HYGIENE_POLICY.dailyDecay, 5);
+  });
+
+  it("applies expiring-menu discounts and emergency adjustment automatically", () => {
+    const initial = createInitialState();
+    const auto = setAutoManage(hireManager(initial).state, true).state;
+    const expiringDay: BusinessState = { ...auto, day: 2 };
+    const discountReport = runBusinessDay(expiringDay).history[0];
+    expect(discountReport.discountAmount).toBeGreaterThan(0);
+    expect(discountReport.managerActions).toContain("임박 재료 할인");
+    const manualDiscount = runBusinessDay({ ...expiringDay, autoManage: false }).history[0];
+    expect(manualDiscount.discountAmount).toBe(0);
+    expect(manualDiscount.managerActions).not.toContain("임박 재료 할인");
+
+    const limitedPork: BusinessState = {
+      ...auto,
+      ingredientBatches: initial.ingredientBatches.map((batch) => {
+        if (batch.ingredientId === "pork") return { ...batch, quantity: 5, expiresOn: 10 };
+        if (batch.ingredientId === "tofu" || batch.ingredientId === "vegetables") {
+          return { ...batch, quantity: 100, expiresOn: 10 };
+        }
+        return batch;
+      }),
+      ingredients: initial.ingredients.map((item) => ({
+        ...item,
+        quantity: item.id === "pork" ? 5 : item.id === "tofu" || item.id === "vegetables" ? 100 : item.quantity,
+      })),
+      menus: [initial.menus[0], initial.menus[2]],
+    };
+    const adjustReport = runBusinessDay(limitedPork).history[0];
+    expect(adjustReport.adjustedSales).toBeGreaterThan(0);
+    expect(adjustReport.managerActions).toContain("긴급 메뉴 조정");
+    const manualAdjust = runBusinessDay({ ...limitedPork, autoManage: false }).history[0];
+    expect(manualAdjust.adjustedSales).toBe(0);
+    expect(manualAdjust.managerActions).not.toContain("긴급 메뉴 조정");
   });
 });
