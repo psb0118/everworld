@@ -82,7 +82,10 @@ describe("restaurant menu and ingredient simulation", () => {
     expect(report.netProfit).toBe(
       report.revenue - report.ingredientCost - report.wages - report.rent - report.utilities - report.tax,
     );
-    expect(next.cash).toBe(18_000 + report.netProfit);
+    expect(next.cash).toBe(
+      18_000 + report.revenue - report.wages - report.rent - report.utilities - report.tax,
+    );
+    expect(report.cashAfter).toBe(next.cash);
   });
 
   it("keeps demand non-negative and respects staff hiring limits", () => {
@@ -138,6 +141,19 @@ describe("restaurant menu and ingredient simulation", () => {
     const batch = result.state.ingredientBatches.find((item) => item.id.startsWith("purchase-"));
     expect(batch?.purchasedOn).toBe(state.day);
     expect(batch?.expiresOn).toBe(state.day + 2);
+  });
+
+  it("does not charge ingredient purchases twice in cash flow", () => {
+    const initial = createInitialState();
+    const purchase = buyIngredient(initial, "rice", 20);
+    const next = runBusinessDay(purchase.state);
+    const report = next.history[0];
+    expect(next.cash).toBe(
+      purchase.state.cash + report.revenue - report.wages - report.rent - report.utilities - report.tax,
+    );
+    expect(report.netProfit).toBeLessThan(
+      report.revenue - report.wages - report.rent - report.utilities - report.tax,
+    );
   });
 
 });
