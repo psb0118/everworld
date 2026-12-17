@@ -392,6 +392,7 @@ function advanceSeason(){
 function advanceYear(){
  for(let i=0;i<4;i++){
   updateEconomy(SEASON_LENGTH);
+  updateTradeRoutes(SEASON_LENGTH);
   advanceSeason();
  }
  seasonClock=0;
