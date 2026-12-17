@@ -393,9 +393,12 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   const wages = state.staff * ECONOMY.wagePerStaff;
   const rent = ECONOMY.dailyRent;
   const utilities = ECONOMY.dailyUtilities;
-  const operatingProfit = revenue - ingredientCost - wages - rent - utilities;
+  // 식재료 구매 시 현금은 이미 차감된다. 따라서 손익에는 사용·폐기 원가를 반영하되,
+  // 현금 흐름에서는 같은 재료비를 다시 차감하지 않는다.
+  const operatingProfit = revenue - ingredientCost - expiredCost - wages - rent - utilities;
   const tax = Math.max(0, operatingProfit * ECONOMY.taxRate);
   const netProfit = operatingProfit - tax;
+  const cashFlow = revenue - wages - rent - utilities - tax;
   const serviceRatio = customersWanted === 0 ? 1 : customersServed / customersWanted;
 
   let reputationAfter = state.reputation;
@@ -419,7 +422,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     utilities,
     tax,
     netProfit,
-    cashAfter: state.cash + netProfit,
+    cashAfter: state.cash + cashFlow,
     reputationAfter,
     ingredientStocksAfter: ingredients.map((item) => ({ ...item })),
     expiredIngredients: expiredIngredients.filter((item) => item.quantity > 0),
@@ -430,7 +433,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   return {
     ...state,
     day,
-    cash: state.cash + netProfit,
+    cash: state.cash + cashFlow,
     reputation: reputationAfter,
     ingredients,
     ingredientBatches,
