@@ -1,4 +1,5 @@
 export type IngredientId = "rice" | "pork" | "vegetables" | "tofu";
+export type SupplierId = "rice-mill" | "butcher" | "farm" | "tofu-maker";
 
 export interface IngredientDefinition {
   id: IngredientId;
@@ -8,6 +9,7 @@ export interface IngredientDefinition {
   startingStock: number;
   capacity: number;
   shelfLifeDays: number;
+  supplierId: SupplierId;
 }
 
 export interface IngredientStock {
@@ -37,6 +39,33 @@ export interface MenuItem {
   recipe: RecipeRequirement[];
 }
 
+export interface SupplierDefinition {
+  id: SupplierId;
+  name: string;
+  ingredientId: IngredientId;
+  unitPrice: number;
+  deliveryDays: number;
+}
+
+export interface SupplierOrder {
+  id: string;
+  supplierId: SupplierId;
+  ingredientId: IngredientId;
+  quantity: number;
+  unitPrice: number;
+  totalCost: number;
+  orderedOn: number;
+  arrivesOn: number;
+  status: "pending" | "delivered";
+}
+
+export interface DeliveryRecord {
+  orderId: string;
+  supplierName: string;
+  ingredientId: IngredientId;
+  quantity: number;
+}
+
 export interface MenuSale {
   menuId: string;
   menuName: string;
@@ -62,6 +91,7 @@ export interface DailyReport {
   ingredientStocksAfter: IngredientStock[];
   expiredIngredients: IngredientStock[];
   expiredCost: number;
+  deliveredOrders: DeliveryRecord[];
   menuSales: MenuSale[];
 }
 
@@ -75,6 +105,7 @@ export interface BusinessState {
   economyIndex: number;
   ingredients: IngredientStock[];
   ingredientBatches: IngredientBatch[];
+  supplierOrders: SupplierOrder[];
   menus: MenuItem[];
   history: DailyReport[];
 }
@@ -102,10 +133,17 @@ export const ECONOMY = {
 
 // 금액 단위는 천 원이다. 예: 18,000은 1,800만 원.
 export const INGREDIENTS: readonly IngredientDefinition[] = [
-  { id: "rice", name: "쌀", unit: "인분", unitCost: 1.2, startingStock: 100, capacity: 200, shelfLifeDays: 30 },
-  { id: "pork", name: "돼지고기", unit: "인분", unitCost: 2.1, startingStock: 35, capacity: 120, shelfLifeDays: 3 },
-  { id: "vegetables", name: "채소", unit: "인분", unitCost: 0.8, startingStock: 70, capacity: 160, shelfLifeDays: 5 },
-  { id: "tofu", name: "두부", unit: "인분", unitCost: 1.0, startingStock: 35, capacity: 120, shelfLifeDays: 7 },
+  { id: "rice", name: "쌀", unit: "인분", unitCost: 1.2, startingStock: 100, capacity: 200, shelfLifeDays: 30, supplierId: "rice-mill" },
+  { id: "pork", name: "돼지고기", unit: "인분", unitCost: 2.1, startingStock: 35, capacity: 120, shelfLifeDays: 3, supplierId: "butcher" },
+  { id: "vegetables", name: "채소", unit: "인분", unitCost: 0.8, startingStock: 70, capacity: 160, shelfLifeDays: 5, supplierId: "farm" },
+  { id: "tofu", name: "두부", unit: "인분", unitCost: 1.0, startingStock: 35, capacity: 120, shelfLifeDays: 7, supplierId: "tofu-maker" },
+] as const;
+
+export const SUPPLIERS: readonly SupplierDefinition[] = [
+  { id: "rice-mill", name: "동네 정미소", ingredientId: "rice", unitPrice: 1.25, deliveryDays: 1 },
+  { id: "butcher", name: "한결 정육점", ingredientId: "pork", unitPrice: 2.25, deliveryDays: 2 },
+  { id: "farm", name: "푸른들 농산", ingredientId: "vegetables", unitPrice: 0.9, deliveryDays: 1 },
+  { id: "tofu-maker", name: "매일두부", ingredientId: "tofu", unitPrice: 1.1, deliveryDays: 2 },
 ] as const;
 
 export const STARTING_MENUS: readonly MenuItem[] = [
@@ -224,6 +262,7 @@ export function createInitialState(): BusinessState {
     economyIndex: 1,
     ingredients: summarizeBatches(ingredientBatches),
     ingredientBatches,
+    supplierOrders: [],
     menus: STARTING_MENUS.map((menu) => ({ ...menu, recipe: menu.recipe.map((part) => ({ ...part })) })),
     history: [],
   };
@@ -279,6 +318,48 @@ export function buyIngredient(
     },
     purchased,
     cost,
+  };
+}
+
+export function placeSupplierOrder(
+  state: BusinessState,
+  ingredientId: IngredientId,
+  quantity: number,
+): { state: BusinessState; order: SupplierOrder | null; reason?: string } {
+  const definition = getIngredientDefinition(ingredientId);
+  const supplier = SUPPLIERS.find((item) => item.id === definition.supplierId);
+  if (!supplier) return { state, order: null, reason: "공급업체를 찾을 수 없습니다." };
+
+  const requested = Math.max(0, Math.floor(quantity));
+  const pendingQuantity = state.supplierOrders
+    .filter((order) => order.ingredientId === ingredientId && order.status === "pending")
+    .reduce((sum, order) => sum + order.quantity, 0);
+  const freeCapacity = Math.max(0, definition.capacity - getStock(state, ingredientId) - pendingQuantity);
+  const affordable = Math.floor(state.cash / supplier.unitPrice);
+  const orderedQuantity = Math.min(requested, freeCapacity, affordable);
+  if (orderedQuantity <= 0) {
+    return {
+      state,
+      order: null,
+      reason: freeCapacity <= 0 ? "창고 공간이 부족합니다." : "주문할 수량이나 보유 현금이 부족합니다.",
+    };
+  }
+
+  const totalCost = orderedQuantity * supplier.unitPrice;
+  const order: SupplierOrder = {
+    id: "order-" + state.day + "-" + ingredientId + "-" + (state.supplierOrders.length + 1),
+    supplierId: supplier.id,
+    ingredientId,
+    quantity: orderedQuantity,
+    unitPrice: supplier.unitPrice,
+    totalCost,
+    orderedOn: state.day,
+    arrivesOn: state.day + supplier.deliveryDays,
+    status: "pending",
+  };
+  return {
+    state: { ...state, cash: state.cash - totalCost, supplierOrders: [...state.supplierOrders, order] },
+    order,
   };
 }
 
@@ -346,6 +427,32 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   const freshBatches = state.ingredientBatches
     .filter((batch) => batch.expiresOn >= state.day && batch.quantity > 0)
     .map((batch) => ({ ...batch }));
+  const dueOrders = state.supplierOrders.filter(
+    (order) => order.status === "pending" && order.arrivesOn <= state.day,
+  );
+  const deliveredOrders: DeliveryRecord[] = [];
+  for (const order of dueOrders) {
+    const definition = getIngredientDefinition(order.ingredientId);
+    const supplier = SUPPLIERS.find((item) => item.id === order.supplierId);
+    freshBatches.push({
+      id: "delivery-" + order.id,
+      ingredientId: order.ingredientId,
+      quantity: order.quantity,
+      purchasedOn: state.day,
+      expiresOn: state.day + definition.shelfLifeDays - 1,
+    });
+    deliveredOrders.push({
+      orderId: order.id,
+      supplierName: supplier?.name ?? "공급업체",
+      ingredientId: order.ingredientId,
+      quantity: order.quantity,
+    });
+  }
+  const supplierOrders = state.supplierOrders.map((order) =>
+    dueOrders.some((delivered) => delivered.id === order.id)
+      ? { ...order, status: "delivered" as const }
+      : order,
+  );
   const customersWanted = estimateCustomerDemand({
     ...state,
     ingredients: summarizeBatches(freshBatches),
@@ -427,6 +534,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     ingredientStocksAfter: ingredients.map((item) => ({ ...item })),
     expiredIngredients: expiredIngredients.filter((item) => item.quantity > 0),
     expiredCost,
+    deliveredOrders,
     menuSales,
   };
 
@@ -437,6 +545,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     reputation: reputationAfter,
     ingredients,
     ingredientBatches,
+    supplierOrders,
     competitorPrice,
     economyIndex,
     history: [report, ...state.history].slice(0, 14),
