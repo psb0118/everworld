@@ -89,6 +89,27 @@ describe("restaurant menu and ingredient simulation", () => {
     expect(report.cashAfter).toBe(next.cash);
   });
 
+  it("ignores non-finite menu prices and staff changes", () => {
+    const state = createInitialState();
+    expect(setMenuPrice(state, "pork-bowl", Number.NaN)).toBe(state);
+    expect(setMenuPrice(state, "pork-bowl", Number.POSITIVE_INFINITY)).toBe(state);
+    expect(changeStaff(state, Number.NaN)).toBe(state);
+    expect(changeStaff(state, Number.POSITIVE_INFINITY)).toBe(state);
+  });
+
+  it("rejects non-finite ingredient purchase and supplier order quantities", () => {
+    const state = createInitialState();
+    const invalidPurchase = buyIngredient(state, "rice", Number.NaN);
+    expect(invalidPurchase.state).toBe(state);
+    expect(invalidPurchase.purchased).toBe(0);
+    expect(invalidPurchase.cost).toBe(0);
+
+    const invalidOrder = placeSupplierOrder(state, "rice", Number.POSITIVE_INFINITY);
+    expect(invalidOrder.state).toBe(state);
+    expect(invalidOrder.order).toBeNull();
+    expect(invalidOrder.reason).toContain("주문 수량");
+  });
+
   it("keeps demand non-negative and respects staff hiring limits", () => {
     const state = createInitialState();
     expect(estimateCustomerDemand(state)).toBeGreaterThanOrEqual(0);
