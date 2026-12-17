@@ -193,3 +193,26 @@ test('regional specialty follows each settlement\'s resource potential', () => {
   assert.equal(specialty({ woodPotential: 0.55, stonePotential: 0.45 }), '균형형 생산');
   assert.equal(specialty({ woodPotential: 0.35, stonePotential: 1.1 }), '석재 중심');
 });
+
+test('workforce balancing protects minimum gatherers when other flexible jobs run out', () => {
+  const community = { id: 0 };
+  const jobs = [
+    ...Array(9).fill('농부'),
+    ...Array(2).fill('운반꾼'),
+    ...Array(2).fill('채집가'),
+    ...Array(2).fill('기타')
+  ];
+  const residents = jobs.map(job => ({ community, job }));
+  const setResidentJob = (resident, job) => { resident.job = job; };
+  const rebalance = buildFunction(
+    'rebalanceWorkforce',
+    ['residents', 'setResidentJob'],
+    [residents, setResidentJob]
+  );
+
+  const result = rebalance(community);
+  const count = job => residents.filter(r => r.job === job).length;
+  assert.equal(result.gatherers, 2);
+  assert.equal(count('채집가'), 2);
+  assert.ok(count('농부') >= 8);
+});
