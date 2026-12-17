@@ -123,9 +123,12 @@ function setResidentJob(r,job){
 }
 function rebalanceWorkforce(c){
  const members=residents.filter(r=>r.community===c);
- const targetFarmers=Math.ceil(members.length*.55);
  const targetCarriers=members.length>=5?Math.min(3,Math.floor(members.length/10)+1):0;
- const findFlexible=()=>members.find(r=>['채집가','목수','공예가'].includes(r.job));
+ const targetGatherers=members.length>=5?Math.min(3,Math.floor(members.length/12)+1):0;
+ const targetFarmers=Math.min(Math.ceil(members.length*.55),members.length-targetCarriers-targetGatherers);
+ // 목수·공예가를 먼저 재배치하고, 채집꾼은 목표 인원을 초과할 때만 다른 직업으로 전환합니다.
+ const findFlexible=()=>members.find(r=>['목수','공예가'].includes(r.job))||
+  (members.filter(r=>r.job==='채집가').length>targetGatherers?members.find(r=>r.job==='채집가'):null);
  let farmers=members.filter(r=>r.job==='농부').length;
  while(farmers<targetFarmers){
   const candidate=findFlexible();
@@ -141,7 +144,6 @@ function rebalanceWorkforce(c){
   carriers++;
  }
  let gatherers=members.filter(r=>r.job==='채집가').length;
- const targetGatherers=members.length>=5?Math.min(3,Math.floor(members.length/12)+1):0;
  while(gatherers<targetGatherers){
   let candidate=members.find(r=>['목수','공예가'].includes(r.job));
   if(!candidate&&carriers>targetCarriers){
