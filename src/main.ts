@@ -154,7 +154,8 @@ function renderReport(report: DailyReport): string {
   const expiredCount = report.expiredIngredients.reduce((sum, item) => sum + item.quantity, 0);
   const wasteLabel = expiredCount > 0
     ? `폐기 ${expiredCount}인분 · 손실 ${money(report.expiredCost)}`
-    : "폐기 없음";  const deliveryLabel = report.deliveredOrders.length
+    : "폐기 없음";
+  const deliveryLabel = report.deliveredOrders.length
     ? report.deliveredOrders.map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품").join(" · ")
     : "오늘 도착한 납품 없음";
   return `
