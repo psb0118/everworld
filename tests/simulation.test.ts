@@ -91,4 +91,53 @@ describe("restaurant menu and ingredient simulation", () => {
     expect(changeStaff(state, 1).staff).toBe(3);
     expect(changeStaff({ ...state, staff: 8 }, 1).staff).toBe(8);
   });
+  it("expires old ingredient batches before the next day of sales", () => {
+    const initial = createInitialState();
+    const state = {
+      ...initial,
+      day: 4,
+      menus: [],
+      ingredientBatches: [
+        { id: "old-rice", ingredientId: "rice" as const, quantity: 10, purchasedOn: 1, expiresOn: 3 },
+        { id: "fresh-rice", ingredientId: "rice" as const, quantity: 15, purchasedOn: 2, expiresOn: 10 },
+      ],
+      ingredients: initial.ingredients.map((item) =>
+        item.id === "rice" ? { ...item, quantity: 25 } : { ...item, quantity: 0 },
+      ),
+    };
+
+    const next = runBusinessDay(state);
+    expect(next.history[0].expiredIngredients.find((item) => item.id === "rice")?.quantity).toBe(10);
+    expect(next.history[0].expiredCost).toBeCloseTo(12);
+    expect(next.ingredients.find((item) => item.id === "rice")?.quantity).toBe(15);
+    expect(next.ingredientBatches.every((batch) => batch.expiresOn >= state.day)).toBe(true);
+  });
+
+  it("consumes the batch with the earliest expiry first", () => {
+    const initial = createInitialState();
+    const state = {
+      ...initial,
+      menus: [initial.menus[2]],
+      ingredientBatches: [
+        { id: "soon-rice", ingredientId: "rice" as const, quantity: 5, purchasedOn: 1, expiresOn: 5 },
+        { id: "later-rice", ingredientId: "rice" as const, quantity: 100, purchasedOn: 1, expiresOn: 20 },
+      ],
+      ingredients: initial.ingredients.map((item) =>
+        item.id === "rice" ? { ...item, quantity: 105 } : item,
+      ),
+    };
+
+    const next = runBusinessDay(state);
+    expect(next.ingredientBatches.find((batch) => batch.id === "soon-rice")).toBeUndefined();
+    expect(next.ingredientBatches.find((batch) => batch.id === "later-rice")?.quantity).toBe(47);
+  });
+
+  it("assigns a shelf-life date to newly purchased ingredients", () => {
+    const state = createInitialState();
+    const result = buyIngredient(state, "pork", 10);
+    const batch = result.state.ingredientBatches.find((item) => item.id.startsWith("purchase-"));
+    expect(batch?.purchasedOn).toBe(state.day);
+    expect(batch?.expiresOn).toBe(state.day + 2);
+  });
+
 });
