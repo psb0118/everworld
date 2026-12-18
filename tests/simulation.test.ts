@@ -21,6 +21,7 @@ import {
   EXPIRY_POLICY,
   FINANCE_POLICY,
   FRANCHISE_POLICY,
+  getAccountingSummary,
   getBrandAverageRating,
   getBusinessType,
   getCreditLimit,
@@ -44,6 +45,8 @@ import {
   getServiceCapacity,
   getServiceScore,
   getStaffRole,
+  getStaffRoleName,
+  getStaffSummary,
   getStoreGrade,
   hireEmployee,
   hireManager,
@@ -1950,5 +1953,121 @@ describe("cafe, convenience, mart, hotel, and factory operation modules", () => 
     expect(opened.state.secondBranch?.businessName).toBe(SECOND_STORE_POLICY.name);
     const next = runBusinessDay(opened.state);
     expect(next.history[0]?.branchResults[0]?.revenue).toBeGreaterThan(0);
+  });
+});
+
+describe("common accounting, HR, and brand systems across industries", () => {
+  it("summarizes revenue, costs, operating profit, and net profit for every industry", () => {
+    for (const type of BUSINESS_TYPES) {
+      const started = startBusiness(type.id).state;
+      if (!started) throw new Error(`${type.id} should start`);
+      const next = runBusinessDay(started);
+      const report = next.history[0];
+      if (!report) throw new Error(`${type.id} should report`);
+      const summary = getAccountingSummary(report);
+      const module = getIndustryModule(type.id);
+      expect(module.revenueLabel.length).toBeGreaterThan(0);
+      expect(module.materialCostLabel.length).toBeGreaterThan(0);
+      expect(module.laborCostLabel.length).toBeGreaterThan(0);
+      expect(summary.revenue).toBe(report.revenue);
+      expect(summary.materialCost).toBeCloseTo(report.ingredientCost + report.expiredCost, 5);
+      expect(summary.laborCost).toBe(report.wages);
+      expect(summary.rent).toBe(report.rent);
+      expect(summary.utilities).toBe(report.utilities);
+      expect(summary.interestExpense).toBe(report.interestExpense);
+      expect(summary.tax).toBe(report.tax);
+      expect(summary.netProfit).toBeCloseTo(report.netProfit, 5);
+      expect(summary.operatingProfit).toBeCloseTo(
+        report.netProfit + report.interestExpense + report.tax,
+        5,
+      );
+      expect(summary.operatingProfit).toBeCloseTo(
+        report.revenue -
+          report.ingredientCost -
+          report.expiredCost -
+          report.wages -
+          report.rent -
+          report.utilities +
+          (report.royaltyIncome ?? 0),
+        5,
+      );
+    }
+    expect(getIndustryModule("cafe").revenueLabel).not.toBe(getIndustryModule("factory").revenueLabel);
+    expect(getIndustryModule("hotel").materialCostLabel).not.toBe(
+      getIndustryModule("restaurant").materialCostLabel,
+    );
+  });
+
+  it("provides common staff metrics and industry-specific role names", () => {
+    for (const type of BUSINESS_TYPES) {
+      const started = startBusiness(type.id).state;
+      if (!started) throw new Error(`${type.id} should start`);
+      const summary = getStaffSummary(started);
+      expect(summary.headcount).toBe(started.employees.length);
+      expect(summary.headcount).toBeGreaterThan(0);
+      expect(summary.totalDailyWage).toBe(
+        started.employees.reduce((sum, employee) => sum + employee.dailyWage, 0),
+      );
+      expect(summary.averageSkill).toBe(50);
+      expect(summary.averageSatisfaction).toBeCloseTo(70, 5);
+      expect(summary.serviceCount + summary.kitchenCount).toBe(summary.headcount);
+      expect(summary.kitchenCount).toBe(0);
+      const serviceName = getStaffRoleName(type.id, "service");
+      const kitchenName = getStaffRoleName(type.id, "kitchen");
+      expect(serviceName.length).toBeGreaterThan(0);
+      expect(kitchenName.length).toBeGreaterThan(0);
+      expect(serviceName).not.toBe(kitchenName);
+      const hired = hireEmployee(started, "kitchen");
+      expect(hired.employee).not.toBeNull();
+      if (!hired.employee) continue;
+      expect(hired.employee.role).toBe("kitchen");
+      const after = getStaffSummary(hired.state);
+      expect(after.headcount).toBe(summary.headcount + 1);
+      expect(after.kitchenCount).toBe(1);
+      expect(after.serviceCount).toBe(summary.serviceCount);
+      expect(after.totalDailyWage).toBe(summary.totalDailyWage + hired.employee.dailyWage);
+    }
+    expect(getStaffRoleName("cafe", "service")).toBe(getIndustryModule("cafe").staffRoleNames.service);
+    expect(getStaffRoleName("cafe", "service")).not.toBe(getStaffRoleName("restaurant", "service"));
+    expect(getStaffRoleName("hotel", "kitchen")).not.toBe(getStaffRoleName("restaurant", "kitchen"));
+  });
+
+  it("applies module grade names and review wording to the shared brand system", () => {
+    for (const type of BUSINESS_TYPES) {
+      const module = getIndustryModule(type.id);
+      const started = startBusiness(type.id).state;
+      if (!started) throw new Error(`${type.id} should start`);
+      expect(module.gradeNames).toHaveLength(STORE_GRADES.length);
+      const initialGrade = getStoreGrade(started);
+      expect(initialGrade.name).toBe(module.gradeNames[initialGrade.level - 1]);
+      const nextGrade = getNextStoreGrade(started);
+      if (nextGrade) {
+        expect(nextGrade.name).toBe(module.gradeNames[nextGrade.level - 1]);
+      }
+      expect(getStoreGrade({ ...started, reputation: 70 }).name).toBe(module.gradeNames[2]);
+      expect(getStoreGrade({ ...started, reputation: 85 }).name).toBe(module.gradeNames[3]);
+      expect(getNextStoreGrade({ ...started, reputation: 85 })).toBeNull();
+      const next = runBusinessDay(started);
+      const report = next.history[0];
+      if (!report) throw new Error(`${type.id} should report`);
+      expect(report.storeGrade).toBe(getStoreGrade({ ...started, reputation: report.reputationAfter }).name);
+      expect(report.reviews.length).toBeGreaterThan(0);
+      const allComments = [
+        ...module.reviewComments.positive,
+        ...module.reviewComments.neutral,
+        ...module.reviewComments.negative,
+      ];
+      for (const review of report.reviews) {
+        expect(review.comment.length).toBeGreaterThan(0);
+        expect(allComments).toContain(review.comment);
+      }
+      expect(next.brandReviewCount).toBe(started.brandReviewCount + report.reviews.length);
+      expect(next.brandRatingTotal).toBeCloseTo(
+        started.brandRatingTotal + report.reviews.reduce((sum, review) => sum + review.rating, 0),
+        5,
+      );
+    }
+    expect(getIndustryModule("cafe").gradeNames[0]).not.toBe(getIndustryModule("restaurant").gradeNames[0]);
+    expect(getIndustryModule("hotel").gradeNames[2]).toContain("호텔");
   });
 });

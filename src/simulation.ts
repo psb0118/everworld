@@ -83,10 +83,41 @@ export interface IndustryModuleDefinition {
   seatLabel: string;
   kitchenLabel: string;
   interiorLabel: string;
+  revenueLabel: string;
+  materialCostLabel: string;
+  laborCostLabel: string;
+  staffRoleNames: Record<StaffRole, string>;
+  gradeNames: readonly string[];
+  reviewComments: {
+    positive: readonly string[];
+    neutral: readonly string[];
+    negative: readonly string[];
+  };
   ingredientNames: Record<IngredientId, string>;
   ingredientUnits: Record<IngredientId, string>;
   supplierNames: Record<SupplierId, string>;
   products: readonly IndustryProductTemplate[];
+}
+
+export interface AccountingSummary {
+  revenue: number;
+  materialCost: number;
+  laborCost: number;
+  rent: number;
+  utilities: number;
+  operatingProfit: number;
+  interestExpense: number;
+  tax: number;
+  netProfit: number;
+}
+
+export interface StaffSummary {
+  headcount: number;
+  totalDailyWage: number;
+  averageSkill: number;
+  averageSatisfaction: number;
+  serviceCount: number;
+  kitchenCount: number;
 }
 
 export interface IngredientDefinition {
@@ -753,6 +784,24 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     businessType: "restaurant",
     operationName: "음식점 운영 모듈",
     summary: "메뉴와 식재료, 주방 처리량을 관리해.",
+    revenueLabel: "매출",
+    materialCostLabel: "재료비",
+    laborCostLabel: "인건비",
+    staffRoleNames: { service: "홀", kitchen: "주방" },
+    gradeNames: ["동네 식당", "인기 식당", "명소 식당", "대표 브랜드"],
+    reviewComments: {
+      positive: [
+        "음식이 맛있고 매장이 깨끗했어요.",
+        "직원이 친절하고 기다리지 않았어요.",
+        "분위기도 좋고 다시 찾고 싶어요.",
+      ],
+      neutral: [
+        "무난하게 맛있었어요.",
+        "대체로 만족했지만 조금 더 빨랐으면 좋겠어요.",
+        "가격에 비해 괜찮은 한 끼였어요.",
+      ],
+      negative: ["대기가 길어서 아쉬웠어요.", "매장이 조금 지저분했어요.", "응대가 느려서 아쉬웠습니다."],
+    },
     demandMultiplier: 1,
     competitorPriceMultiplier: 1,
     utilitiesMultiplier: 1,
@@ -788,6 +837,16 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     businessType: "cafe",
     operationName: "카페 운영 모듈",
     summary: "커피와 디저트 품목, 원두·우유 등 원재료를 관리해.",
+    revenueLabel: "음료·디저트 매출",
+    materialCostLabel: "원재료비",
+    laborCostLabel: "인건비",
+    staffRoleNames: { service: "바리스타", kitchen: "제조" },
+    gradeNames: ["동네 카페", "인기 카페", "핫플 카페", "대표 카페 브랜드"],
+    reviewComments: {
+      positive: ["커피가 맛있고 매장이 깔끔했어요.", "디저트가 맛있고 분위기가 좋았어요."],
+      neutral: ["무난한 맛이었어요.", "가격에 비해 괜찮았어요."],
+      negative: ["대기가 길어서 아쉬웠어요.", "음료 맛이 조금 아쉬웠어요."],
+    },
     demandMultiplier: 1.65,
     competitorPriceMultiplier: 0.54,
     utilitiesMultiplier: 1.1,
@@ -857,6 +916,16 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     businessType: "convenience",
     operationName: "편의점 운영 모듈",
     summary: "간편식과 음료, 생활용품의 빠른 회전을 관리해.",
+    revenueLabel: "상품 매출",
+    materialCostLabel: "매입 원가",
+    laborCostLabel: "인건비",
+    staffRoleNames: { service: "판매", kitchen: "물류" },
+    gradeNames: ["동네 편의점", "단골 편의점", "핫플 편의점", "대표 편의점 브랜드"],
+    reviewComments: {
+      positive: ["간편하게 사기 좋았어요.", "물건이 잘 갖춰져 있었어요."],
+      neutral: ["무난하게 이용했어요.", "가격이 괜찮았어요."],
+      negative: ["진열이 복잡했어요.", "계산이 오래 걸렸어요."],
+    },
     demandMultiplier: 1.8,
     competitorPriceMultiplier: 0.48,
     utilitiesMultiplier: 1.2,
@@ -923,6 +992,16 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     businessType: "mart",
     operationName: "마트 운영 모듈",
     summary: "신선 식품과 정육, 생활용품의 넓은 진열을 관리해.",
+    revenueLabel: "판매 매출",
+    materialCostLabel: "매입 원가",
+    laborCostLabel: "인건비",
+    staffRoleNames: { service: "진열", kitchen: "창고" },
+    gradeNames: ["동네 마트", "단골 마트", "핫플 마트", "대표 마트 브랜드"],
+    reviewComments: {
+      positive: ["신선한 상품이 많았어요.", "품목이 다양해서 좋았어요."],
+      neutral: ["필요한 걸 샀어요.", "가격은 보통이었어요."],
+      negative: ["재고가 부족했어요.", "진열이 정리되지 않았어요."],
+    },
     demandMultiplier: 1.7,
     competitorPriceMultiplier: 0.65,
     utilitiesMultiplier: 1.3,
@@ -995,6 +1074,16 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     businessType: "hotel",
     operationName: "호텔 운영 모듈",
     summary: "객실 상품과 조식, 비품·서비스를 관리해.",
+    revenueLabel: "객실 매출",
+    materialCostLabel: "객실 운영 원가",
+    laborCostLabel: "인건비",
+    staffRoleNames: { service: "프런트", kitchen: "하우스키핑" },
+    gradeNames: ["작은 숙소", "인기 호텔", "명소 호텔", "대표 호텔 브랜드"],
+    reviewComments: {
+      positive: ["객실이 깨끗하고 편안했어요.", "서비스가 친절했어요."],
+      neutral: ["무난한 숙박이었어요.", "가격에 맞는 객실이었어요."],
+      negative: ["객실이 지저분했어요.", "응대가 느렸어요."],
+    },
     demandMultiplier: 0.45,
     competitorPriceMultiplier: 2,
     utilitiesMultiplier: 1.5,
@@ -1070,6 +1159,16 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     businessType: "factory",
     operationName: "공장 운영 모듈",
     summary: "원자재와 생산 설비를 관리하고 완제품을 납품해.",
+    revenueLabel: "납품 매출",
+    materialCostLabel: "제조 원가",
+    laborCostLabel: "인건비",
+    staffRoleNames: { service: "생산", kitchen: "설비" },
+    gradeNames: ["작은 공방", "인기 공장", "명소 공장", "대표 제조 브랜드"],
+    reviewComments: {
+      positive: ["납품 품질이 좋았어요.", "일정대로 잘 납품됐어요."],
+      neutral: ["무난한 품질이었어요.", "가격이 적정했어요."],
+      negative: ["납품이 늦어서 아쉬웠어요.", "품질이 기대에 못 미쳤어요."],
+    },
     demandMultiplier: 0.5,
     competitorPriceMultiplier: 2,
     utilitiesMultiplier: 1.6,
@@ -1208,6 +1307,52 @@ export function getModuleIngredientUnit(businessType: BusinessTypeId, id: Ingred
 
 export function getModuleSupplierName(businessType: BusinessTypeId, id: SupplierId): string {
   return getIndustryModule(businessType).supplierNames[id];
+}
+
+export function getStaffRoleName(businessType: BusinessTypeId, role: StaffRole): string {
+  return getIndustryModule(businessType).staffRoleNames[role];
+}
+
+export function getAccountingSummary(report: DailyReport): AccountingSummary {
+  const round = (value: number): number => Math.round(value * 100) / 100;
+  const materialCost = round(report.ingredientCost + report.expiredCost);
+  const operatingProfit = round(
+    report.revenue -
+      report.ingredientCost -
+      report.expiredCost -
+      report.wages -
+      report.rent -
+      report.utilities +
+      (report.royaltyIncome ?? 0),
+  );
+  return {
+    revenue: report.revenue,
+    materialCost,
+    laborCost: report.wages,
+    rent: report.rent,
+    utilities: report.utilities,
+    operatingProfit,
+    interestExpense: report.interestExpense,
+    tax: report.tax,
+    netProfit: report.netProfit,
+  };
+}
+
+export function getStaffSummary(state: BusinessState): StaffSummary {
+  const headcount = state.employees.length;
+  const totalDailyWage = Math.round(state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0) * 100) / 100;
+  const average = (values: number[]): number =>
+    values.length > 0
+      ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10
+      : 0;
+  return {
+    headcount,
+    totalDailyWage,
+    averageSkill: average(state.employees.map((employee) => employee.skill)),
+    averageSatisfaction: average(state.employees.map((employee) => employee.satisfaction)),
+    serviceCount: state.employees.filter((employee) => employee.role === "service").length,
+    kitchenCount: state.employees.filter((employee) => employee.role === "kitchen").length,
+  };
 }
 
 export function getStaffRole(role: StaffRole): StaffRoleDefinition {
@@ -1838,13 +1983,19 @@ function findStoreGrade(reputation: number): StoreGrade {
   return grade;
 }
 
+function withModuleGrade(businessType: BusinessTypeId, grade: StoreGrade): StoreGrade {
+  const module = getIndustryModule(businessType);
+  return { ...grade, name: module.gradeNames[grade.level - 1] ?? grade.name };
+}
+
 export function getStoreGrade(state: BusinessState): StoreGrade {
-  return findStoreGrade(state.reputation);
+  return withModuleGrade(state.businessType, findStoreGrade(state.reputation));
 }
 
 export function getNextStoreGrade(state: BusinessState): StoreGrade | null {
   const current = findStoreGrade(state.reputation);
-  return STORE_GRADES.find((item) => item.level === current.level + 1) ?? null;
+  const next = STORE_GRADES.find((item) => item.level === current.level + 1);
+  return next ? withModuleGrade(state.businessType, next) : null;
 }
 
 export function getBrandAverageRating(state: BusinessState): number {
@@ -2378,8 +2529,11 @@ export function calculateReviewRating(
   return Math.round(clamp(total / 20 + interiorBonus + brandBonus, 1, 5) * 10) / 10;
 }
 
-function createReviews(day: number, rating: number): CustomerReview[] {
-  const pool = rating >= 4.2 ? POSITIVE_REVIEWS : rating >= 3.2 ? NEUTRAL_REVIEWS : NEGATIVE_REVIEWS;
+function createReviews(day: number, rating: number, businessType: BusinessTypeId = "restaurant"): CustomerReview[] {
+  const module = getIndustryModule(businessType);
+  const bucket = rating >= 4.2 ? module.reviewComments.positive : rating >= 3.2 ? module.reviewComments.neutral : module.reviewComments.negative;
+  const fallbackPool = rating >= 4.2 ? POSITIVE_REVIEWS : rating >= 3.2 ? NEUTRAL_REVIEWS : NEGATIVE_REVIEWS;
+  const pool = bucket.length > 0 ? bucket : fallbackPool;
   return [0, 1].map((offset) => ({
     author: REVIEW_AUTHORS[(day * 2 + offset) % REVIEW_AUTHORS.length] ?? "손님",
     rating,
@@ -2674,7 +2828,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     getInteriorUpgrade(workingState).reviewBonus,
     getStoreGrade(workingState).reviewBonus,
   );
-  const reviews = createReviews(state.day, reviewRating);
+  const reviews = createReviews(state.day, reviewRating, workingState.businessType);
 
   let reputationAfter = state.reputation;
   if (serviceRatio >= 0.95) reputationAfter += 0.8;
@@ -2682,7 +2836,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
   reputationAfter += (reviewRating - 3.5) * 0.8;
   if (hygiene < HYGIENE_POLICY.lowThreshold) reputationAfter -= 0.8;
   reputationAfter = clamp(Math.round(reputationAfter * 10) / 10, 0, 100);
-  const storeGrade = findStoreGrade(reputationAfter).name;
+  const storeGrade = withModuleGrade(workingState.businessType, findStoreGrade(reputationAfter)).name;
   const brandReviewCount = state.brandReviewCount + reviews.length;
   const brandRatingTotal =
     state.brandRatingTotal + reviews.reduce((sum, review) => sum + review.rating, 0);

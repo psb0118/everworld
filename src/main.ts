@@ -20,6 +20,7 @@ import {
   EXPIRY_POLICY,
   FINANCE_POLICY,
   FRANCHISE_POLICY,
+  getAccountingSummary,
   getBrandAverageRating,
   getBusinessType,
   getCreditLimit,
@@ -41,6 +42,8 @@ import {
   getSeatUpgrade,
   getServiceScore,
   getStaffRole,
+  getStaffRoleName,
+  getStaffSummary,
   getStoreGrade,
   hireEmployee,
   hireManager,
@@ -201,11 +204,12 @@ app.innerHTML = `
         <div class="control-block">
           <div class="control-label"><span>직원 관리</span><strong id="staffValue">-</strong></div>
           <div id="staffList" class="staff-list"></div>
+          <p id="staffSummary" class="hint">-</p>
           <div class="hire-row">
             <button id="hireService" class="buy-button">홀 직원 채용 · ${money(getStaffRole("service").hiringCost)}</button>
             <button id="hireKitchen" class="buy-button">주방 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}</button>
           </div>
-          <p class="hint">홀 직원은 손님 응대를, 주방 직원은 조리 시간을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해.</p>
+          <p id="staffHint" class="hint">홀 직원은 손님 응대를, 주방 직원은 조리 시간을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해.</p>
         </div>
         <div class="control-block">
           <div class="control-label"><span>매니저</span><strong id="managerValue">-</strong></div>
@@ -215,7 +219,7 @@ app.innerHTML = `
         <div class="control-block">
           <div class="control-label"><span>시설 개선</span><strong id="facilityValue">-</strong></div>
           <div id="facilityList" class="facility-list"></div>
-          <p class="hint">좌석은 하루 손님 한도를, 주방은 조리 시간을, 인테리어는 손님 수와 리뷰 평점을 높여.</p>
+          <p id="facilityHint" class="hint">좌석은 하루 손님 한도를, 주방은 조리 시간을, 인테리어는 손님 수와 리뷰 평점을 높여.</p>
         </div>
         <button id="openBusiness" class="primary-button">하루 영업 시작</button>
         <p class="hint bottom-hint">메뉴 가격은 손님 수와 메뉴별 판매 비중에 영향을 줘. 재료가 모자란 메뉴는 판매되지 않아.</p>
@@ -415,6 +419,8 @@ function renderReport(report: DailyReport): string {
       ? `프랜차이즈 로열티 ${formatSignedMoney(royaltyIncome)} · 가맹점 ${franchiseResults.length - leftCount}곳${leftCount > 0 ? ` · 계약 종료 ${leftCount}곳` : ""}`
       : "";
   const financeLabel = `현금 흐름: 영업 ${formatSignedMoney(report.operatingCashFlow)} · 이자 ${money(report.interestExpense)} · 세금 ${money(report.tax)}${report.loanRepayment > 0 ? ` · 대출 상환 ${money(report.loanRepayment)}` : ""} · 순변화 ${formatSignedMoney(report.netCashFlow)}`;
+  const accounting = getAccountingSummary(report);
+  const accountingLabel = `공통 회계: ${module.revenueLabel} ${money(accounting.revenue)} · ${module.materialCostLabel} ${money(accounting.materialCost)} · ${module.laborCostLabel} ${money(accounting.laborCost)} · 영업이익 ${formatSignedMoney(accounting.operatingProfit)} · 순이익 ${formatSignedMoney(accounting.netProfit)}`;
   const reviewLines = report.reviews
     .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
     .join("");
@@ -443,8 +449,8 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>${module.customerLabel} ${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
-      <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>${module.customerLabel} ${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</small><small class="muted">${accountingLabel}</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>${module.revenueLabel} ${money(report.revenue)}</small></div>
     </article>
   `;
 }
@@ -476,6 +482,21 @@ function renderFinancePanel(): string {
         <small>하루 이자율 ${(FINANCE_POLICY.dailyInterestRate * 100).toFixed(1)}%. 이자는 매일 비용으로 빠지고 세금 계산에서 차감돼.</small>
       </div>
     `;
+  const module = getIndustryModule(state.businessType);
+  const accounting = latest ? getAccountingSummary(latest) : null;
+  const accountingRows = accounting
+    ? [
+        `<div class="branch-pl-row"><span>${module.revenueLabel}</span><strong>${money(accounting.revenue)}</strong></div>`,
+        `<div class="branch-pl-row"><span>${module.materialCostLabel}</span><strong>${money(accounting.materialCost)}</strong></div>`,
+        `<div class="branch-pl-row"><span>${module.laborCostLabel}</span><strong>${money(accounting.laborCost)}</strong></div>`,
+        `<div class="branch-pl-row"><span>임대료</span><strong>${money(accounting.rent)}</strong></div>`,
+        `<div class="branch-pl-row"><span>공과금</span><strong>${money(accounting.utilities)}</strong></div>`,
+        `<div class="branch-pl-row total"><span>영업이익</span><strong>${formatSignedMoney(accounting.operatingProfit)}</strong></div>`,
+        `<div class="branch-pl-row"><span>이자 비용</span><strong>${money(accounting.interestExpense)}</strong></div>`,
+        `<div class="branch-pl-row"><span>세금</span><strong>${money(accounting.tax)}</strong></div>`,
+        `<div class="branch-pl-row total"><span>순이익</span><strong>${formatSignedMoney(accounting.netProfit)}</strong></div>`,
+      ].join("")
+    : '<p class="empty-state">하루 영업을 시작하면 공통 손익 계산이 기록돼.</p>';
   const flowRows = latest
     ? [
         `<div class="branch-pl-row"><span>최근 영업 현금 흐름</span><strong>${formatSignedMoney(latest.operatingCashFlow)}</strong></div>`,
@@ -494,6 +515,10 @@ function renderFinancePanel(): string {
     <div class="franchise-toolbar">
       ${loanControls}
       <small class="hint">누적 대출 ${money(finance.totalBorrowed)} · 누적 상환 ${money(finance.totalRepaid)}</small>
+    </div>
+    <div class="hq-card finance-flow">
+      <div class="branch-top"><strong>공통 손익 계산</strong><span>${escapeHtml(module.operationName)} · 최근 본점 영업</span></div>
+      ${accountingRows}
     </div>
     <div class="hq-card finance-flow">
       <div class="branch-top"><strong>현금 흐름</strong><span>본점 최근 영업 기준</span></div>
@@ -652,12 +677,14 @@ function renderManager(): string {
 
 function renderGrades(): string {
   const current = getStoreGrade(state);
+  const gradeNames = getIndustryModule(state.businessType).gradeNames;
+  const module = getIndustryModule(state.businessType);
   return STORE_GRADES.map((grade) => {
     const active = grade.level === current.level;
     return `
       <article class="grade-item ${active ? "current" : ""} ${grade.level < current.level ? "reached" : ""}">
-        <div class="grade-top"><strong>${grade.level}등급 · ${escapeHtml(grade.name)}</strong><span>평판 ${grade.minReputation}+</span></div>
-        <small>손님 +${Math.round(grade.demandBonus * 100)}% · 리뷰 평점 +${grade.reviewBonus.toFixed(1)}${active ? " · 현재 등급" : ""}</small>
+        <div class="grade-top"><strong>${grade.level}등급 · ${escapeHtml(gradeNames[grade.level - 1] ?? grade.name)}</strong><span>평판 ${grade.minReputation}+</span></div>
+        <small>${module.customerLabel} +${Math.round(grade.demandBonus * 100)}% · 리뷰 평점 +${grade.reviewBonus.toFixed(1)}${active ? " · 현재 등급" : ""}</small>
       </article>
     `;
   }).join("");
@@ -709,12 +736,12 @@ function renderDistricts(): string {
 
 function renderStaff(): string {
   return state.employees.map((employee) => {
-    const role = getStaffRole(employee.role);
+    const roleName = getStaffRoleName(state.businessType, employee.role);
     const name = escapeHtml(employee.name);
     return `
       <article class="staff-item">
         <div class="staff-top">
-          <strong>${name}<span class="role-tag role-${employee.role}">${role.name}</span></strong>
+          <strong>${name}<span class="role-tag role-${employee.role}">${escapeHtml(roleName)}</span></strong>
           <small>하루 ${money(employee.dailyWage)}</small>
         </div>
         <div class="staff-stats">
@@ -757,7 +784,7 @@ function render(): void {
   $("#brandAverageRating").textContent =
     state.brandReviewCount > 0 ? `${getBrandAverageRating(state).toFixed(1)} / 5` : "아직 없음";
   $("#gradeNextText").textContent = nextGrade
-    ? `${nextGrade.name}까지 평판 ${Math.max(0, nextGrade.minReputation - state.reputation).toFixed(1)} 남았어. 다음 등급 혜택은 손님 +${Math.round(nextGrade.demandBonus * 100)}%, 리뷰 평점 +${nextGrade.reviewBonus.toFixed(1)}이야.`
+    ? `${nextGrade.name}까지 평판 ${Math.max(0, nextGrade.minReputation - state.reputation).toFixed(1)} 남았어. 다음 등급 혜택은 ${module.customerLabel} +${Math.round(nextGrade.demandBonus * 100)}%, 리뷰 평점 +${nextGrade.reviewBonus.toFixed(1)}이야.`
     : "최고 등급이야. 브랜드 평판을 유지해.";
   const rangeStart = grade.minReputation;
   const rangeEnd = nextGrade ? nextGrade.minReputation : 100;
@@ -783,6 +810,13 @@ function render(): void {
   const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
   $("#staffValue").textContent = `${state.employees.length}명 · 인건비 ${money(totalWages)}`;
   $("#staffList").innerHTML = renderStaff();
+  const staffSummary = getStaffSummary(state);
+  const serviceRole = getStaffRoleName(state.businessType, "service");
+  const kitchenRole = getStaffRoleName(state.businessType, "kitchen");
+  $("#staffSummary").textContent = `총 ${staffSummary.headcount}명 · 하루 인건비 ${money(staffSummary.totalDailyWage)} · 평균 숙련도 ${staffSummary.averageSkill.toFixed(1)} · 평균 만족도 ${staffSummary.averageSatisfaction.toFixed(1)} (${serviceRole} ${staffSummary.serviceCount}명 · ${kitchenRole} ${staffSummary.kitchenCount}명)`;
+  $("#staffHint").textContent = `${serviceRole} 직원은 ${module.customerLabel} 응대와 현장 운영을, ${kitchenRole} 직원은 ${module.prepLabel} 처리량을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해.`;
+  $<HTMLButtonElement>("#hireService").textContent = `${serviceRole} 직원 채용 · ${money(getStaffRole("service").hiringCost)}`;
+  $<HTMLButtonElement>("#hireKitchen").textContent = `${kitchenRole} 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}`;
   const staffFull = state.employees.length >= STAFF_POLICY.maxStaff;
   $<HTMLButtonElement>("#hireService").disabled = staffFull;
   $<HTMLButtonElement>("#hireKitchen").disabled = staffFull;
@@ -833,6 +867,7 @@ function render(): void {
   const kitchen = getKitchenEquipment(state);
   const interior = getInteriorUpgrade(state);
   $("#facilityValue").textContent = `${module.seatLabel} ${seat.level} · ${module.kitchenLabel} ${kitchen.level} · ${module.interiorLabel} ${interior.level}`;
+  $("#facilityHint").textContent = `${module.seatLabel}: 하루 ${module.customerLabel} 한도, ${module.kitchenLabel}: ${module.prepLabel} 처리 시간, ${module.interiorLabel}: 수요와 리뷰 평점을 높여.`;
   $("#facilityList").innerHTML = renderFacilities();
 }
 
