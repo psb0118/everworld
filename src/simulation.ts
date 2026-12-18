@@ -106,6 +106,7 @@ export interface AccountingSummary {
   rent: number;
   utilities: number;
   subsidiaryIncome: number;
+  regionalIncome: number;
   operatingProfit: number;
   interestExpense: number;
   tax: number;
@@ -294,6 +295,8 @@ export interface DailyReport {
   franchiseResults: FranchiseResult[];
   subsidiaryIncome: number;
   subsidiaryResults: SubsidiaryResult[];
+  regionalIncome: number;
+  regionalResults: RegionalMarketResult[];
 }
 
 export interface BusinessState {
@@ -314,6 +317,8 @@ export interface BusinessState {
   franchise: FranchiseState;
   finance: FinanceState;
   acquisition: AcquisitionState;
+  macro: MacroEconomyState;
+  marketExpansion: MarketExpansionState;
   manager: Manager | null;
   autoManage: boolean;
   competitorPrice: number;
@@ -468,6 +473,59 @@ export interface SubsidiaryResult {
   businessType: BusinessTypeId;
   revenue: number;
   profit: number;
+}
+
+export type MacroPhase = "expansion" | "stable" | "slowdown" | "recession";
+
+export interface MacroEconomyState {
+  gdpGrowth: number;
+  inflationRate: number;
+  interestRate: number;
+  consumerConfidence: number;
+  unemploymentRate: number;
+  phase: MacroPhase;
+}
+
+export type RegionId = "central" | "harbor" | "industrial" | "novaland" | "solaria";
+
+export interface RegionMarketDefinition {
+  id: RegionId;
+  name: string;
+  country: string;
+  domestic: boolean;
+  description: string;
+  entryCost: number;
+  baseDailyRevenue: number;
+  costRate: number;
+  tariffRate: number;
+  requiredReputation: number;
+  gdpSensitivity: number;
+  confidenceSensitivity: number;
+}
+
+export interface RegionalMarketResult {
+  regionId: RegionId;
+  name: string;
+  country: string;
+  revenue: number;
+  tariff: number;
+  profit: number;
+}
+
+export interface RegionalMarketState {
+  regionId: RegionId;
+  entered: boolean;
+  enteredOn: number | null;
+  lastRevenue: number;
+  lastProfit: number;
+  totalRevenue: number;
+  totalProfit: number;
+}
+
+export interface MarketExpansionState {
+  regions: RegionalMarketState[];
+  totalInvested: number;
+  totalRegionalProfit: number;
 }
 
 export const ECONOMY = {
@@ -727,6 +785,83 @@ export const ACQUISITION_TARGETS: readonly AcquisitionTargetDefinition[] = [
     baseDailyRevenue: 1_150,
     baseDailyProfit: 340,
     requiredReputation: 62,
+  },
+];
+
+export const MARKET_POLICY = {
+  logisticsBonusPerLevel: 0.07,
+} as const;
+
+export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
+  {
+    id: "central",
+    name: "중앙도시",
+    country: "에버월드",
+    domestic: true,
+    description: "본사가 있는 국가의 중심 도시. 안정적인 수요와 낮은 진출 비용이 장점이다.",
+    entryCost: 1_500,
+    baseDailyRevenue: 380,
+    costRate: 0.58,
+    tariffRate: 0,
+    requiredReputation: 52,
+    gdpSensitivity: 0.8,
+    confidenceSensitivity: 0.8,
+  },
+  {
+    id: "harbor",
+    name: "항만지역",
+    country: "에버월드",
+    domestic: true,
+    description: "물류가 활발한 항만 도시. 유통 수요가 꾸준하고 물류 거점으로 좋다.",
+    entryCost: 2_200,
+    baseDailyRevenue: 460,
+    costRate: 0.6,
+    tariffRate: 0,
+    requiredReputation: 55,
+    gdpSensitivity: 1,
+    confidenceSensitivity: 0.9,
+  },
+  {
+    id: "industrial",
+    name: "산업지역",
+    country: "에버월드",
+    domestic: true,
+    description: "공장과 기업이 모인 산업 도시. 경기 변화에 민감하지만 매출 규모가 크다.",
+    entryCost: 2_800,
+    baseDailyRevenue: 540,
+    costRate: 0.64,
+    tariffRate: 0,
+    requiredReputation: 58,
+    gdpSensitivity: 1.2,
+    confidenceSensitivity: 0.8,
+  },
+  {
+    id: "novaland",
+    name: "노바 자유시장",
+    country: "노바랜드",
+    domestic: false,
+    description: "수입 관세가 낮은 해외 자유시장. 새로운 손님층을 만날 수 있다.",
+    entryCost: 4_200,
+    baseDailyRevenue: 680,
+    costRate: 0.62,
+    tariffRate: 0.08,
+    requiredReputation: 62,
+    gdpSensitivity: 1.3,
+    confidenceSensitivity: 1,
+  },
+  {
+    id: "solaria",
+    name: "솔라 대도시",
+    country: "솔라리아",
+    domestic: false,
+    description: "소비 수준이 높은 해외 대도시. 매출은 크지만 관세와 운영 비용이 높다.",
+    entryCost: 6_000,
+    baseDailyRevenue: 860,
+    costRate: 0.65,
+    tariffRate: 0.12,
+    requiredReputation: 68,
+    gdpSensitivity: 1.4,
+    confidenceSensitivity: 1.1,
   },
 ];
 
@@ -1414,6 +1549,7 @@ export function getAccountingSummary(report: DailyReport): AccountingSummary {
   const round = (value: number): number => Math.round(value * 100) / 100;
   const materialCost = round(report.ingredientCost + report.expiredCost);
   const subsidiaryIncome = report.subsidiaryIncome ?? 0;
+  const regionalIncome = report.regionalIncome ?? 0;
   const operatingProfit = round(
     report.revenue -
       report.ingredientCost -
@@ -1422,7 +1558,8 @@ export function getAccountingSummary(report: DailyReport): AccountingSummary {
       report.rent -
       report.utilities +
       (report.royaltyIncome ?? 0) +
-      subsidiaryIncome,
+      subsidiaryIncome +
+      regionalIncome,
   );
   return {
     revenue: report.revenue,
@@ -1431,6 +1568,7 @@ export function getAccountingSummary(report: DailyReport): AccountingSummary {
     rent: report.rent,
     utilities: report.utilities,
     subsidiaryIncome,
+    regionalIncome,
     operatingProfit,
     interestExpense: report.interestExpense,
     tax: report.tax,
@@ -1455,6 +1593,93 @@ export function getSubsidiaryForecast(
   return {
     revenue: Math.round(target.baseDailyRevenue * multiplier),
     profit: Math.round(target.baseDailyProfit * multiplier),
+  };
+}
+
+export function calculateMacroEconomy(day: number): MacroEconomyState {
+  const t = Math.max(0, day - 1);
+  const cycle = Math.sin(t * 0.38);
+  const slow = Math.sin(t * 0.19);
+  const round = (value: number, digits = 1): number => {
+    const factor = 10 ** digits;
+    return Math.round(value * factor) / factor;
+  };
+  const gdpGrowth = round(clamp(2.2 + cycle * 2.5, -2.5, 6.5));
+  const inflationRate = round(clamp(2 + slow * 1.2, 0.2, 5.5));
+  const interestRate = round(clamp(2.5 + slow * 0.6 + cycle * 0.2, 0.5, 5.5), 2);
+  const consumerConfidence = Math.round(clamp(100 + cycle * 10 + slow * 4, 70, 130));
+  const unemploymentRate = round(clamp(4 - cycle * 0.8 + slow * 0.3, 2, 8));
+  const phase: MacroPhase =
+    gdpGrowth >= 3.2 ? "expansion" : gdpGrowth >= 1.4 ? "stable" : gdpGrowth >= 0.2 ? "slowdown" : "recession";
+  return { gdpGrowth, inflationRate, interestRate, consumerConfidence, unemploymentRate, phase };
+}
+
+export function getMacroDemandMultiplier(macro: MacroEconomyState): number {
+  const multiplier =
+    1 + ((macro.consumerConfidence - 100) / 100) * 0.6 + ((macro.gdpGrowth - 2.2) / 100) * 0.25;
+  return Math.round(clamp(multiplier, 0.88, 1.12) * 1000) / 1000;
+}
+
+export function getRegionMarketForecast(
+  state: BusinessState,
+  region: RegionMarketDefinition,
+): { revenue: number; cost: number; tariff: number; profit: number } {
+  const brandFactor = 0.75 + clamp(state.reputation, 0, 100) / 200;
+  const macroFactor = clamp(
+    1 +
+      (state.macro.gdpGrowth / 100) * region.gdpSensitivity +
+      ((state.macro.consumerConfidence - 100) / 100) * region.confidenceSensitivity,
+    0.7,
+    1.3,
+  );
+  const logisticsFactor = 1 + getLogisticsLevel(state).level * MARKET_POLICY.logisticsBonusPerLevel;
+  const revenue = Math.round(region.baseDailyRevenue * brandFactor * macroFactor * logisticsFactor);
+  const cost = Math.round(revenue * region.costRate * 100) / 100;
+  const tariff = Math.round(revenue * region.tariffRate * 100) / 100;
+  const profit = Math.round((revenue - cost - tariff) * 100) / 100;
+  return { revenue, cost, tariff, profit };
+}
+
+export function enterRegionMarket(
+  state: BusinessState,
+  regionId: RegionId,
+): { state: BusinessState; entered: boolean; reason?: string } {
+  if (!state.headquarters.established) {
+    return { state, entered: false, reason: "본사를 먼저 설립해 주세요." };
+  }
+  const region = MARKET_REGIONS.find((item) => item.id === regionId);
+  if (!region) {
+    return { state, entered: false, reason: "알 수 없는 시장입니다." };
+  }
+  const current = state.marketExpansion.regions.find((item) => item.regionId === regionId);
+  if (current?.entered) {
+    return { state, entered: false, reason: "이미 진출한 시장입니다." };
+  }
+  if (state.reputation < region.requiredReputation) {
+    return {
+      state,
+      entered: false,
+      reason: `브랜드 평판 ${region.requiredReputation} 이상이 필요합니다.`,
+    };
+  }
+  if (state.cash < region.entryCost) {
+    return { state, entered: false, reason: "시장 진출 자금이 부족합니다." };
+  }
+  return {
+    state: {
+      ...state,
+      cash: state.cash - region.entryCost,
+      marketExpansion: {
+        ...state.marketExpansion,
+        regions: state.marketExpansion.regions.map((item) =>
+          item.regionId === regionId
+            ? { ...item, entered: true, enteredOn: state.day }
+            : item,
+        ),
+        totalInvested: state.marketExpansion.totalInvested + region.entryCost,
+      },
+    },
+    entered: true,
   };
 }
 
@@ -1649,6 +1874,20 @@ export function createInitialState(businessType: BusinessTypeId = "restaurant"):
       subsidiaries: [],
       totalInvested: 0,
       totalSubsidiaryProfit: 0,
+    },
+    macro: calculateMacroEconomy(1),
+    marketExpansion: {
+      regions: MARKET_REGIONS.map((region) => ({
+        regionId: region.id,
+        entered: false,
+        enteredOn: null,
+        lastRevenue: 0,
+        lastProfit: 0,
+        totalRevenue: 0,
+        totalProfit: 0,
+      })),
+      totalInvested: 0,
+      totalRegionalProfit: 0,
     },
     manager: null,
     autoManage: false,
@@ -2486,6 +2725,7 @@ function createSecondBranchState(state: BusinessState, district: DistrictDefinit
     ...base,
     businessName: SECOND_STORE_POLICY.name,
     businessType: state.businessType,
+    macro: { ...state.macro },
     day: startDay,
     cash: 0,
     districtId: district.id,
@@ -2653,7 +2893,8 @@ export function estimateCustomerDemand(state: BusinessState): number {
         state.economyIndex *
         interiorFactor *
         brandFactor *
-        module.demandMultiplier,
+        module.demandMultiplier *
+        getMacroDemandMultiplier(state.macro),
     ),
   );
 }
@@ -2980,10 +3221,48 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     subsidiaries: nextSubsidiaries,
     totalSubsidiaryProfit: Math.round((state.acquisition.totalSubsidiaryProfit + subsidiaryIncome) * 100) / 100,
   };
+  const regionalResults: RegionalMarketResult[] = [];
+  let regionalIncome = 0;
+  const nextRegions = state.marketExpansion.regions.map((entry) => {
+    if (!entry.entered) return entry;
+    const region = MARKET_REGIONS.find((item) => item.id === entry.regionId);
+    if (!region) return entry;
+    const forecast = getRegionMarketForecast(workingState, region);
+    regionalIncome += forecast.profit;
+    regionalResults.push({
+      regionId: region.id,
+      name: region.name,
+      country: region.country,
+      revenue: forecast.revenue,
+      tariff: forecast.tariff,
+      profit: forecast.profit,
+    });
+    return {
+      ...entry,
+      lastRevenue: forecast.revenue,
+      lastProfit: forecast.profit,
+      totalRevenue: Math.round((entry.totalRevenue + forecast.revenue) * 100) / 100,
+      totalProfit: Math.round((entry.totalProfit + forecast.profit) * 100) / 100,
+    };
+  });
+  regionalIncome = Math.round(regionalIncome * 100) / 100;
+  const marketExpansion: MarketExpansionState = {
+    ...state.marketExpansion,
+    regions: nextRegions,
+    totalRegionalProfit: Math.round((state.marketExpansion.totalRegionalProfit + regionalIncome) * 100) / 100,
+  };
   // 식재료 구매 시 현금은 이미 차감된다. 따라서 손익에는 사용·폐기 원가를 반영하되,
   // 현금 흐름에서는 같은 재료비를 다시 차감하지 않는다.
   const operatingProfit =
-    revenue - ingredientCost - expiredCost - wages - rent - utilities + royaltyIncome + subsidiaryIncome;
+    revenue -
+    ingredientCost -
+    expiredCost -
+    wages -
+    rent -
+    utilities +
+    royaltyIncome +
+    subsidiaryIncome +
+    regionalIncome;
   const interestExpense = state.finance.loan
     ? Math.round(state.finance.loan.principal * state.finance.loan.dailyInterestRate * 100) / 100
     : 0;
@@ -2991,7 +3270,15 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
   const tax = Math.max(0, taxableProfit * ECONOMY.taxRate);
   const netProfit = operatingProfit - interestExpense - tax;
   const operatingCashFlow =
-    revenue - wages - rent - utilities - tax + royaltyIncome - interestExpense + subsidiaryIncome;
+    revenue -
+    wages -
+    rent -
+    utilities -
+    tax +
+    royaltyIncome -
+    interestExpense +
+    subsidiaryIncome +
+    regionalIncome;
   let finance: FinanceState = {
     ...state.finance,
     totalTaxPaid: Math.round((state.finance.totalTaxPaid + tax) * 100) / 100,
@@ -3046,6 +3333,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
   const day = state.day + 1;
   const competitorPrice = calculateModuleCompetitorPrice(day, getDistrict(workingState), workingState.businessType);
   const economyIndex = clamp(1 + Math.sin(day * 0.31) * 0.06, 0.9, 1.1);
+  const macro = calculateMacroEconomy(day);
   const reliabilityBySupplier = new Map<SupplierId, number>(
     state.suppliers.map((item) => [item.supplierId, item.reliability]),
   );
@@ -3125,6 +3413,8 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     franchiseResults,
     subsidiaryIncome,
     subsidiaryResults,
+    regionalIncome,
+    regionalResults,
   };
 
   return {
@@ -3147,6 +3437,8 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     franchise,
     finance,
     acquisition,
+    macro,
+    marketExpansion,
     history: [report, ...state.history].slice(0, 14),
   };
 }
@@ -3158,6 +3450,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     ...state.secondBranch,
     cash: mainNext.cash,
     headquarters: { ...state.headquarters },
+    macro: { ...state.macro },
     secondBranch: null,
   };
   const branchNext = runSingleBusinessDay(branchInput);

@@ -6,6 +6,7 @@ import {
   BUSINESS_TYPES,
   buyIngredient,
   calculateCookMinutes,
+  calculateMacroEconomy,
   calculateReviewRating,
   canPrepareMenu,
   changeStaff,
@@ -17,6 +18,7 @@ import {
   DISTRICT_POLICY,
   DISTRICTS,
   ECONOMY,
+  enterRegionMarket,
   estimateCustomerDemand,
   estimateWaitMinutes,
   establishFranchise,
@@ -38,12 +40,14 @@ import {
   getKitchenCapacity,
   getKitchenEquipment,
   getLogisticsLevel,
+  getMacroDemandMultiplier,
   getMenuCost,
   getModuleIngredientName,
   getModuleIngredientUnit,
   getModuleSupplierName,
   getNextStoreGrade,
   getPurchaseDiscount,
+  getRegionMarketForecast,
   getSeatCapacity,
   getSeatUpgrade,
   getServiceCapacity,
@@ -64,6 +68,8 @@ import {
   KITCHEN_EQUIPMENT,
   LOGISTICS_LEVELS,
   MANAGER_POLICY,
+  MARKET_POLICY,
+  MARKET_REGIONS,
   MENU_DEVELOPMENT,
   moveDistrict,
   openSecondBranch,
@@ -96,6 +102,7 @@ import {
   type BusinessState,
   type BusinessTypeId,
   type DistrictId,
+  type RegionId,
 } from "../src/simulation";
 
 describe("restaurant menu and ingredient simulation", () => {
@@ -2232,5 +2239,179 @@ describe("corporate acquisitions and subsidiaries", () => {
     expect(next.acquisition.subsidiaries).toHaveLength(3);
     expect(next.acquisition.totalSubsidiaryProfit).toBe(report.subsidiaryIncome);
     expect(report.tax).toBeGreaterThan(0);
+  });
+});
+
+describe("macro economy and regional markets", () => {
+  it("tracks national macro indicators and applies consumer confidence to demand", () => {
+    const state = createInitialState();
+    expect(state.macro).toEqual({
+      gdpGrowth: 2.2,
+      inflationRate: 2,
+      interestRate: 2.5,
+      consumerConfidence: 100,
+      unemploymentRate: 4,
+      phase: "stable",
+    });
+    expect(getMacroDemandMultiplier(state.macro)).toBe(1);
+    const boom = { ...state, macro: { ...state.macro, gdpGrowth: 6.5, consumerConfidence: 130 } };
+    const bust = { ...state, macro: { ...state.macro, gdpGrowth: -2.5, consumerConfidence: 70 } };
+    expect(getMacroDemandMultiplier(boom.macro)).toBeGreaterThan(1);
+    expect(getMacroDemandMultiplier(bust.macro)).toBeLessThan(1);
+    expect(estimateCustomerDemand(boom)).toBeGreaterThan(estimateCustomerDemand(state));
+    expect(estimateCustomerDemand(bust)).toBeLessThan(estimateCustomerDemand(state));
+    const later = calculateMacroEconomy(12);
+    expect(later).not.toEqual(state.macro);
+    expect(later.consumerConfidence).toBeGreaterThanOrEqual(70);
+    expect(later.consumerConfidence).toBeLessThanOrEqual(130);
+    expect(later.inflationRate).toBeGreaterThan(0);
+    expect(["expansion", "stable", "slowdown", "recession"]).toContain(later.phase);
+    const next = runBusinessDay(state);
+    expect(next.macro).toEqual(calculateMacroEconomy(2));
+  });
+
+  it("requires headquarters, reputation, and cash to enter a regional or national market", () => {
+    const initial = createInitialState();
+    const target = MARKET_REGIONS[0];
+    if (!target) throw new Error("market region expected");
+    expect(initial.marketExpansion.regions).toHaveLength(MARKET_REGIONS.length);
+    expect(initial.marketExpansion.regions.every((region) => !region.entered)).toBe(true);
+    const noHq = enterRegionMarket(initial, target.id);
+    expect(noHq.entered).toBe(false);
+    expect(noHq.reason).toContain("본사");
+    const corporate = {
+      ...initial,
+      cash: 200_000,
+      reputation: 60,
+      headquarters: { established: true, logisticsLevel: 0 },
+    };
+    const unknown = enterRegionMarket(corporate, "moon" as RegionId);
+    expect(unknown.entered).toBe(false);
+    expect(unknown.reason).toContain("알 수 없는");
+    const lowRep = enterRegionMarket({ ...corporate, reputation: target.requiredReputation - 1 }, target.id);
+    expect(lowRep.entered).toBe(false);
+    expect(lowRep.reason).toContain("평판");
+    const lowCash = enterRegionMarket({ ...corporate, cash: target.entryCost - 1 }, target.id);
+    expect(lowCash.entered).toBe(false);
+    expect(lowCash.reason).toContain("자금");
+    const entered = enterRegionMarket(corporate, target.id);
+    expect(entered.entered).toBe(true);
+    expect(entered.state.cash).toBe(corporate.cash - target.entryCost);
+    expect(entered.state.marketExpansion.totalInvested).toBe(target.entryCost);
+    const current = entered.state.marketExpansion.regions.find((region) => region.regionId === target.id);
+    expect(current?.entered).toBe(true);
+    expect(current?.enteredOn).toBe(corporate.day);
+    const again = enterRegionMarket(entered.state, target.id);
+    expect(again.entered).toBe(false);
+    expect(again.reason).toContain("이미");
+  });
+
+  it("adds daily regional market results to accounting, cash flow, and reports", () => {
+    const target = MARKET_REGIONS.find((region) => region.id === "harbor");
+    if (!target) throw new Error("harbor market expected");
+    const corporate = {
+      ...createInitialState(),
+      cash: 200_000,
+      reputation: 60,
+      headquarters: { established: true, logisticsLevel: 0 },
+    };
+    const entered = enterRegionMarket(corporate, target.id);
+    expect(entered.entered).toBe(true);
+    const forecast = getRegionMarketForecast(entered.state, target);
+    expect(forecast.revenue).toBeGreaterThan(0);
+    expect(forecast.profit).toBeGreaterThan(0);
+    const next = runBusinessDay(entered.state);
+    const report = next.history[0];
+    if (!report) throw new Error("daily report expected");
+    expect(report.regionalIncome).toBe(forecast.profit);
+    expect(report.regionalResults).toEqual([
+      {
+        regionId: target.id,
+        name: target.name,
+        country: target.country,
+        revenue: forecast.revenue,
+        tariff: forecast.tariff,
+        profit: forecast.profit,
+      },
+    ]);
+    const region = next.marketExpansion.regions.find((item) => item.regionId === target.id);
+    expect(region?.lastRevenue).toBe(forecast.revenue);
+    expect(region?.lastProfit).toBe(forecast.profit);
+    expect(region?.totalProfit).toBe(forecast.profit);
+    expect(next.marketExpansion.totalRegionalProfit).toBe(forecast.profit);
+    const accounting = getAccountingSummary(report);
+    expect(accounting.regionalIncome).toBe(report.regionalIncome);
+    const baseState = {
+      ...entered.state,
+      marketExpansion: {
+        ...entered.state.marketExpansion,
+        regions: createInitialState().marketExpansion.regions,
+        totalRegionalProfit: 0,
+      },
+    };
+    const baseNext = runBusinessDay(baseState);
+    const baseReport = baseNext.history[0];
+    if (!baseReport) throw new Error("base report expected");
+    const baseAccounting = getAccountingSummary(baseReport);
+    expect(report.revenue).toBe(baseReport.revenue);
+    expect(accounting.operatingProfit).toBeCloseTo(baseAccounting.operatingProfit + report.regionalIncome, 5);
+    expect(report.operatingCashFlow).toBeCloseTo(
+      baseReport.operatingCashFlow + report.regionalIncome - (report.tax - baseReport.tax),
+      5,
+    );
+    expect(report.netProfit).toBeCloseTo(
+      baseReport.netProfit + report.regionalIncome * (1 - ECONOMY.taxRate),
+      5,
+    );
+    expect(next.cash).toBeCloseTo(entered.state.cash + report.netCashFlow, 5);
+  });
+
+  it("scales regional profit with macro conditions, logistics, and foreign tariffs", () => {
+    const domestic = MARKET_REGIONS.find((region) => region.id === "central");
+    const foreign = MARKET_REGIONS.find((region) => region.id === "solaria");
+    if (!domestic || !foreign) throw new Error("market regions expected");
+    const base = {
+      ...createInitialState(),
+      cash: 200_000,
+      reputation: 75,
+      headquarters: { established: true, logisticsLevel: 0 },
+    };
+    const expandedHq = {
+      ...base,
+      headquarters: { established: true, logisticsLevel: 2 },
+    };
+    expect(getRegionMarketForecast(expandedHq, domestic).profit).toBeGreaterThan(
+      getRegionMarketForecast(base, domestic).profit,
+    );
+    const boom = { ...base, macro: { ...base.macro, gdpGrowth: 6.5, consumerConfidence: 130 } };
+    const bust = { ...base, macro: { ...base.macro, gdpGrowth: -2.5, consumerConfidence: 70 } };
+    expect(getRegionMarketForecast(boom, domestic).revenue).toBeGreaterThan(
+      getRegionMarketForecast(base, domestic).revenue,
+    );
+    expect(getRegionMarketForecast(bust, domestic).revenue).toBeLessThan(
+      getRegionMarketForecast(base, domestic).revenue,
+    );
+    expect(getRegionMarketForecast(base, domestic).tariff).toBe(0);
+    expect(getRegionMarketForecast(base, foreign).tariff).toBeGreaterThan(0);
+    expect(getRegionMarketForecast(base, foreign).profit).toBeGreaterThan(0);
+    let state = base;
+    for (const region of [domestic, foreign]) {
+      const result = enterRegionMarket(state, region.id);
+      expect(result.entered).toBe(true);
+      state = result.state;
+    }
+    expect(state.marketExpansion.totalInvested).toBe(domestic.entryCost + foreign.entryCost);
+    const next = runBusinessDay(state);
+    const report = next.history[0];
+    if (!report) throw new Error("daily report expected");
+    const expected = [domestic, foreign].map((region) => getRegionMarketForecast(state, region).profit);
+    expect(report.regionalResults.map((item) => item.regionId)).toEqual([domestic.id, foreign.id]);
+    expect(report.regionalIncome).toBeCloseTo(
+      expected.reduce((sum, value) => sum + value, 0),
+      5,
+    );
+    expect(next.marketExpansion.totalRegionalProfit).toBeCloseTo(report.regionalIncome, 5);
+    expect(report.tax).toBeGreaterThan(0);
+    expect(MARKET_POLICY.logisticsBonusPerLevel).toBeGreaterThan(0);
   });
 });

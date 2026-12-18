@@ -15,6 +15,7 @@ import {
   DISTRICT_POLICY,
   DISTRICTS,
   ECONOMY,
+  enterRegionMarket,
   estimateCustomerDemand,
   estimateWaitMinutes,
   establishFranchise,
@@ -35,11 +36,13 @@ import {
   getKitchenCapacity,
   getKitchenEquipment,
   getLogisticsLevel,
+  getMacroDemandMultiplier,
   getMenuCost,
   getModuleIngredientName,
   getModuleIngredientUnit,
   getModuleSupplierName,
   getNextStoreGrade,
+  getRegionMarketForecast,
   getSeatCapacity,
   getSeatUpgrade,
   getServiceScore,
@@ -59,6 +62,7 @@ import {
   KITCHEN_EQUIPMENT,
   LOGISTICS_LEVELS,
   MANAGER_POLICY,
+  MARKET_REGIONS,
   MENU_DEVELOPMENT,
   moveDistrict,
   openSecondBranch,
@@ -94,6 +98,7 @@ import {
   type DistrictId,
   type IngredientId,
   type RecipeRequirement,
+  type RegionId,
 } from "./simulation";
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -169,6 +174,10 @@ app.innerHTML = `
       <section class="finance-panel panel">
         <div class="section-heading"><div><p class="eyebrow">FINANCE</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
         <div id="financePanel"></div>
+      </section>
+      <section class="region-panel panel">
+        <div class="section-heading"><div><p class="eyebrow">REGIONAL &amp; NATIONAL MARKET</p><h2>지역·국가 시장과 거시경제</h2></div><span class="grade-badge" id="regionBadge">-</span></div>
+        <div id="regionPanel"></div>
       </section>
       <section class="report-card">
         <div class="section-heading"><div><p class="eyebrow">DAILY REPORT</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
@@ -432,11 +441,20 @@ function renderReport(report: DailyReport): string {
         .map((result) => `${escapeHtml(result.name)} ${formatSignedMoney(result.profit)}`)
         .join(" · ")}`
     : "";
+  const regionalResults = report.regionalResults ?? [];
+  const regionalIncome = report.regionalIncome ?? 0;
+  const regionalLabel = regionalResults.length
+    ? `지역·국가 시장 수익 ${formatSignedMoney(regionalIncome)} · ${regionalResults
+        .map((result) => `${escapeHtml(result.name)}(${escapeHtml(result.country)}) ${formatSignedMoney(result.profit)}`)
+        .join(" · ")}`
+    : "";
   const financeLabel = `현금 흐름: 영업 ${formatSignedMoney(report.operatingCashFlow)} · 이자 ${money(report.interestExpense)} · 세금 ${money(report.tax)}${report.loanRepayment > 0 ? ` · 대출 상환 ${money(report.loanRepayment)}` : ""} · 순변화 ${formatSignedMoney(report.netCashFlow)}`;
   const accounting = getAccountingSummary(report);
   const subsidiaryAccountingLabel =
     accounting.subsidiaryIncome !== 0 ? ` · 자회사 수익 ${money(accounting.subsidiaryIncome)}` : "";
-  const accountingLabel = `공통 회계: ${module.revenueLabel} ${money(accounting.revenue)} · ${module.materialCostLabel} ${money(accounting.materialCost)} · ${module.laborCostLabel} ${money(accounting.laborCost)}${subsidiaryAccountingLabel} · 영업이익 ${formatSignedMoney(accounting.operatingProfit)} · 순이익 ${formatSignedMoney(accounting.netProfit)}`;
+  const regionalAccountingLabel =
+    accounting.regionalIncome !== 0 ? ` · 지역·국가 시장 수익 ${money(accounting.regionalIncome)}` : "";
+  const accountingLabel = `공통 회계: ${module.revenueLabel} ${money(accounting.revenue)} · ${module.materialCostLabel} ${money(accounting.materialCost)} · ${module.laborCostLabel} ${money(accounting.laborCost)}${subsidiaryAccountingLabel}${regionalAccountingLabel} · 영업이익 ${formatSignedMoney(accounting.operatingProfit)} · 순이익 ${formatSignedMoney(accounting.netProfit)}`;
   const reviewLines = report.reviews
     .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
     .join("");
@@ -465,7 +483,7 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>${module.customerLabel} ${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</small><small class="muted">${accountingLabel}</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}${subsidiaryLabel ? `<small class="branch-result">${subsidiaryLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>${module.customerLabel} ${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</small><small class="muted">${accountingLabel}</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}${subsidiaryLabel ? `<small class="branch-result">${subsidiaryLabel}</small>` : ""}${regionalLabel ? `<small class="branch-result">${regionalLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>${module.revenueLabel} ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -506,6 +524,7 @@ function renderFinancePanel(): string {
         `<div class="branch-pl-row"><span>${module.materialCostLabel}</span><strong>${money(accounting.materialCost)}</strong></div>`,
         `<div class="branch-pl-row"><span>${module.laborCostLabel}</span><strong>${money(accounting.laborCost)}</strong></div>`,
         `<div class="branch-pl-row"><span>자회사 수익</span><strong>${money(accounting.subsidiaryIncome)}</strong></div>`,
+        `<div class="branch-pl-row"><span>지역·국가 시장 수익</span><strong>${money(accounting.regionalIncome)}</strong></div>`,
         `<div class="branch-pl-row"><span>임대료</span><strong>${money(accounting.rent)}</strong></div>`,
         `<div class="branch-pl-row"><span>공과금</span><strong>${money(accounting.utilities)}</strong></div>`,
         `<div class="branch-pl-row total"><span>영업이익</span><strong>${formatSignedMoney(accounting.operatingProfit)}</strong></div>`,
@@ -580,6 +599,61 @@ function renderAcquisitionPanel(): string {
     </div>
     <p class="hint">${note}</p>
     <div class="franchise-list">${targets}</div>
+  `;
+}
+
+function renderRegionPanel(): string {
+  const macro = state.macro;
+  const expansion = state.marketExpansion;
+  const phaseLabels = { expansion: "확장", stable: "안정", slowdown: "둔화", recession: "침체" } as const;
+  const demandMultiplier = getMacroDemandMultiplier(macro);
+  const enteredCount = expansion.regions.filter((item) => item.entered).length;
+  const regions = MARKET_REGIONS.map((region) => {
+    const current = expansion.regions.find((item) => item.regionId === region.id);
+    const forecast = getRegionMarketForecast(state, region);
+    const forecastLabel = `예상 하루 매출 ${money(forecast.revenue)} · 예상 하루 수익 ${money(forecast.profit)}${forecast.tariff > 0 ? ` · 관세 ${money(forecast.tariff)}` : ""}`;
+    if (current?.entered) {
+      return `
+        <article class="franchise-item region-item">
+          <div class="branch-top"><strong>${escapeHtml(region.name)}</strong><span>${escapeHtml(region.country)} · ${current.enteredOn ?? 0}일차 진출</span></div>
+          <small>${escapeHtml(region.description)}</small>
+          <small>최근 매출 ${money(current.lastRevenue)} · 최근 수익 ${money(current.lastProfit)} · 누적 수익 ${money(current.totalProfit)}</small>
+          <small>${forecastLabel}</small>
+        </article>
+      `;
+    }
+    return `
+      <article class="franchise-item region-item">
+        <div class="branch-top"><strong>${escapeHtml(region.name)}</strong><span>${escapeHtml(region.country)} · ${region.domestic ? "국내" : "해외"}</span></div>
+        <small>${escapeHtml(region.description)}</small>
+        <small>진출비 ${money(region.entryCost)} · 필요 평판 ${region.requiredReputation} · 관세 ${Math.round(region.tariffRate * 100)}%</small>
+        <small>${forecastLabel}</small>
+        <button class="buy-button" data-enter-region="${region.id}">시장 진출 · ${money(region.entryCost)}</button>
+      </article>
+    `;
+  }).join("");
+  const note = state.headquarters.established
+    ? "진출한 지역·국가 시장은 매일 수익을 내고 GDP 성장률·소비자 심리·물류 단계에 따라 실적이 달라져."
+    : "지역·국가 시장 진출은 본사를 설립한 뒤 시작할 수 있어.";
+  return `
+    <div class="hq-summary">
+      <div><small>경기 국면</small><strong>${phaseLabels[macro.phase]}</strong></div>
+      <div><small>GDP 성장률</small><strong>${macro.gdpGrowth.toFixed(1)}%</strong></div>
+      <div><small>소비자 심리 지수</small><strong>${macro.consumerConfidence}</strong></div>
+    </div>
+    <div class="district-stats">
+      <div><small>물가 상승률</small><strong>${macro.inflationRate.toFixed(1)}%</strong></div>
+      <div><small>기준 금리</small><strong>${macro.interestRate.toFixed(2)}%</strong></div>
+      <div><small>실업률</small><strong>${macro.unemploymentRate.toFixed(1)}%</strong></div>
+      <div><small>내수 수요 보정</small><strong>${(demandMultiplier * 100).toFixed(1)}%</strong></div>
+    </div>
+    <div class="hq-summary">
+      <div><small>진출 시장</small><strong>${enteredCount} / ${MARKET_REGIONS.length}개</strong></div>
+      <div><small>누적 진출 비용</small><strong>${money(expansion.totalInvested)}</strong></div>
+      <div><small>누적 시장 수익</small><strong>${money(expansion.totalRegionalProfit)}</strong></div>
+    </div>
+    <p class="hint">${note}</p>
+    <div class="franchise-list">${regions}</div>
   `;
 }
 
@@ -865,6 +939,9 @@ function render(): void {
     ? `대출 ${money(state.finance.loan.principal)}`
     : "대출 없음";
   $("#financePanel").innerHTML = renderFinancePanel();
+  const enteredMarkets = state.marketExpansion.regions.filter((item) => item.entered).length;
+  $("#regionBadge").textContent = enteredMarkets ? `진출 ${enteredMarkets}개 시장` : "진출 없음";
+  $("#regionPanel").innerHTML = renderRegionPanel();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
   const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
@@ -1230,6 +1307,26 @@ $("#acquisitionPanel").addEventListener("click", (event) => {
   } else {
     showMessage(
       `${result.subsidiary?.name ?? "기업"} 인수 완료 · ${money(result.subsidiary?.purchasePrice ?? 0)}`,
+    );
+  }
+  render();
+});
+
+$("#regionPanel").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-enter-region]");
+  if (!button) return;
+  const regionId = button.dataset.enterRegion as RegionId | undefined;
+  if (!regionId) return;
+  const result = enterRegionMarket(state, regionId);
+  state = result.state;
+  if (!result.entered) {
+    showMessage(result.reason ?? "시장에 진출할 수 없어.");
+  } else {
+    const region = MARKET_REGIONS.find((item) => item.id === regionId);
+    showMessage(
+      `${region?.name ?? "시장"} 진출 완료 · ${money(region?.entryCost ?? 0)}`,
     );
   }
   render();
