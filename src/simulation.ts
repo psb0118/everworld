@@ -48,6 +48,47 @@ export interface BusinessTypeDefinition {
   playable: boolean;
 }
 
+export interface IndustryProductTemplate {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  popularity: number;
+  cookMinutes: number;
+  recipe: RecipeRequirement[];
+}
+
+export interface IndustryModuleDefinition {
+  businessType: BusinessTypeId;
+  operationName: string;
+  summary: string;
+  demandMultiplier: number;
+  competitorPriceMultiplier: number;
+  utilitiesMultiplier: number;
+  serviceCapacityMultiplier: number;
+  kitchenCapacityMultiplier: number;
+  seatCapacityMultiplier: number;
+  prepLabel: string;
+  productUnitLabel: string;
+  productManagementLabel: string;
+  productDevelopLabel: string;
+  ingredientSectionLabel: string;
+  competitorLabel: string;
+  competitorUnit: string;
+  demandLabel: string;
+  customerLabel: string;
+  customerUnit: string;
+  introTitle: string;
+  introDescription: string;
+  seatLabel: string;
+  kitchenLabel: string;
+  interiorLabel: string;
+  ingredientNames: Record<IngredientId, string>;
+  ingredientUnits: Record<IngredientId, string>;
+  supplierNames: Record<SupplierId, string>;
+  products: readonly IndustryProductTemplate[];
+}
+
 export interface IngredientDefinition {
   id: IngredientId;
   name: string;
@@ -397,7 +438,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     startingReputation: 50,
     startingDistrictId: "university",
     highlights: ["음료 메뉴", "디저트 진열", "테이크아웃"],
-    playable: false,
+    playable: true,
   },
   {
     id: "convenience",
@@ -409,7 +450,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     startingReputation: 48,
     startingDistrictId: "station",
     highlights: ["간편식·생필품", "높은 회전율", "24시간 운영"],
-    playable: false,
+    playable: true,
   },
   {
     id: "mart",
@@ -421,7 +462,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     startingReputation: 46,
     startingDistrictId: "alley",
     highlights: ["신선 식품", "생활용품", "넓은 진열대"],
-    playable: false,
+    playable: true,
   },
   {
     id: "hotel",
@@ -433,7 +474,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     startingReputation: 56,
     startingDistrictId: "downtown",
     highlights: ["객실 예약", "서비스 품질", "시설 투자"],
-    playable: false,
+    playable: true,
   },
   {
     id: "factory",
@@ -445,7 +486,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     startingReputation: 44,
     startingDistrictId: "alley",
     highlights: ["원자재 조달", "생산 설비", "납품 계약"],
-    playable: false,
+    playable: true,
   },
 ];
 
@@ -707,6 +748,401 @@ export const STARTING_MENUS: readonly MenuItem[] = [
   },
 ] as const;
 
+export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> = {
+  restaurant: {
+    businessType: "restaurant",
+    operationName: "음식점 운영 모듈",
+    summary: "메뉴와 식재료, 주방 처리량을 관리해.",
+    demandMultiplier: 1,
+    competitorPriceMultiplier: 1,
+    utilitiesMultiplier: 1,
+    serviceCapacityMultiplier: 1,
+    kitchenCapacityMultiplier: 1,
+    seatCapacityMultiplier: 1,
+    prepLabel: "조리",
+    productUnitLabel: "메뉴",
+    productManagementLabel: "메뉴 관리",
+    productDevelopLabel: "새 메뉴 개발",
+    ingredientSectionLabel: "식재료 관리",
+    competitorLabel: "경쟁 식당 평균 가격",
+    competitorUnit: "인",
+    demandLabel: "오늘 예상 손님",
+    customerLabel: "손님",
+    customerUnit: "명",
+    introTitle: "작은 식당에서 시작하기",
+    introDescription: "메뉴와 재료를 관리하며 단골을 만들어 봐.",
+    seatLabel: "좌석",
+    kitchenLabel: "주방",
+    interiorLabel: "인테리어",
+    ingredientNames: { rice: "쌀", pork: "돼지고기", vegetables: "채소", tofu: "두부" },
+    ingredientUnits: { rice: "인분", pork: "인분", vegetables: "인분", tofu: "인분" },
+    supplierNames: {
+      "rice-mill": "동네 정미소",
+      butcher: "한결 정육점",
+      farm: "푸른들 농산",
+      "tofu-maker": "매일두부",
+    },
+    products: STARTING_MENUS,
+  },
+  cafe: {
+    businessType: "cafe",
+    operationName: "카페 운영 모듈",
+    summary: "커피와 디저트 품목, 원두·우유 등 원재료를 관리해.",
+    demandMultiplier: 1.65,
+    competitorPriceMultiplier: 0.54,
+    utilitiesMultiplier: 1.1,
+    serviceCapacityMultiplier: 1.45,
+    kitchenCapacityMultiplier: 1.2,
+    seatCapacityMultiplier: 1.3,
+    prepLabel: "준비",
+    productUnitLabel: "품목",
+    productManagementLabel: "음료·디저트 관리",
+    productDevelopLabel: "새 품목 개발",
+    ingredientSectionLabel: "원재료 관리",
+    competitorLabel: "경쟁 카페 평균 가격",
+    competitorUnit: "잔",
+    demandLabel: "오늘 예상 손님",
+    customerLabel: "손님",
+    customerUnit: "명",
+    introTitle: "작은 카페에서 시작하기",
+    introDescription: "음료와 디저트를 관리하며 단골 손님을 만들어 봐.",
+    seatLabel: "테이블",
+    kitchenLabel: "바 설비",
+    interiorLabel: "인테리어",
+    ingredientNames: { rice: "원두", pork: "우유", vegetables: "시럽", tofu: "디저트 생지" },
+    ingredientUnits: { rice: "잔", pork: "팩", vegetables: "병", tofu: "개" },
+    supplierNames: {
+      "rice-mill": "로스터리 원두",
+      butcher: "목장 우유",
+      farm: "수제 시럽",
+      "tofu-maker": "베이커리 생지",
+    },
+    products: [
+      {
+        id: "cafe-americano",
+        name: "아메리카노",
+        description: "기본 커피 · 원두",
+        price: 7,
+        popularity: 1.3,
+        cookMinutes: 3,
+        recipe: [{ ingredientId: "rice", quantity: 1 }],
+      },
+      {
+        id: "cafe-latte",
+        name: "카페라떼",
+        description: "부드러운 우유 · 원두와 우유",
+        price: 9,
+        popularity: 1.15,
+        cookMinutes: 4,
+        recipe: [
+          { ingredientId: "rice", quantity: 1 },
+          { ingredientId: "pork", quantity: 1 },
+        ],
+      },
+      {
+        id: "cafe-dessert",
+        name: "딸기 디저트",
+        description: "달콤한 디저트 · 생지와 시럽",
+        price: 8.5,
+        popularity: 0.9,
+        cookMinutes: 2,
+        recipe: [
+          { ingredientId: "tofu", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+        ],
+      },
+    ],
+  },
+  convenience: {
+    businessType: "convenience",
+    operationName: "편의점 운영 모듈",
+    summary: "간편식과 음료, 생활용품의 빠른 회전을 관리해.",
+    demandMultiplier: 1.8,
+    competitorPriceMultiplier: 0.48,
+    utilitiesMultiplier: 1.2,
+    serviceCapacityMultiplier: 1.6,
+    kitchenCapacityMultiplier: 1.5,
+    seatCapacityMultiplier: 1.45,
+    prepLabel: "진열",
+    productUnitLabel: "상품",
+    productManagementLabel: "판매 상품 관리",
+    productDevelopLabel: "새 상품 개발",
+    ingredientSectionLabel: "매입 상품 관리",
+    competitorLabel: "경쟁 편의점 평균 가격",
+    competitorUnit: "개",
+    demandLabel: "오늘 예상 손님",
+    customerLabel: "손님",
+    customerUnit: "명",
+    introTitle: "동네 편의점 시작하기",
+    introDescription: "간편식과 생활용품의 빠른 회전을 관리해.",
+    seatLabel: "진열대",
+    kitchenLabel: "창고 설비",
+    interiorLabel: "매장 환경",
+    ingredientNames: { rice: "도시락·김밥", pork: "음료", vegetables: "과자·간식", tofu: "생활용품" },
+    ingredientUnits: { rice: "개", pork: "개", vegetables: "개", tofu: "개" },
+    supplierNames: {
+      "rice-mill": "간편식 납품처",
+      butcher: "음료 도매상",
+      farm: "스낵 유통사",
+      "tofu-maker": "생활용품 도매",
+    },
+    products: [
+      {
+        id: "convenience-gimbap",
+        name: "삼각김밥",
+        description: "간편 한 끼 · 도시락·김밥",
+        price: 6.5,
+        popularity: 1.25,
+        cookMinutes: 2,
+        recipe: [{ ingredientId: "rice", quantity: 1 }],
+      },
+      {
+        id: "convenience-drink",
+        name: "캔 음료",
+        description: "빠른 음료 · 음료",
+        price: 7,
+        popularity: 1.15,
+        cookMinutes: 2,
+        recipe: [{ ingredientId: "pork", quantity: 1 }],
+      },
+      {
+        id: "convenience-kit",
+        name: "생활용품 세트",
+        description: "필수 생활용품 · 생활용품과 간식",
+        price: 8.5,
+        popularity: 0.95,
+        cookMinutes: 2,
+        recipe: [
+          { ingredientId: "tofu", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+        ],
+      },
+    ],
+  },
+  mart: {
+    businessType: "mart",
+    operationName: "마트 운영 모듈",
+    summary: "신선 식품과 정육, 생활용품의 넓은 진열을 관리해.",
+    demandMultiplier: 1.7,
+    competitorPriceMultiplier: 0.65,
+    utilitiesMultiplier: 1.3,
+    serviceCapacityMultiplier: 1.55,
+    kitchenCapacityMultiplier: 1.4,
+    seatCapacityMultiplier: 1.45,
+    prepLabel: "진열",
+    productUnitLabel: "품목",
+    productManagementLabel: "판매 품목 관리",
+    productDevelopLabel: "새 품목 개발",
+    ingredientSectionLabel: "매입 품목 관리",
+    competitorLabel: "경쟁 마트 평균 가격",
+    competitorUnit: "개",
+    demandLabel: "오늘 예상 손님",
+    customerLabel: "손님",
+    customerUnit: "명",
+    introTitle: "동네 마트 시작하기",
+    introDescription: "신선 식품과 생활용품의 진열을 관리해.",
+    seatLabel: "진열대",
+    kitchenLabel: "냉장 창고",
+    interiorLabel: "매장 환경",
+    ingredientNames: { rice: "신선 식품", pork: "정육·수산", vegetables: "채소·과일", tofu: "생활용품" },
+    ingredientUnits: { rice: "개", pork: "개", vegetables: "개", tofu: "개" },
+    supplierNames: {
+      "rice-mill": "신선 식품 도매",
+      butcher: "정육·수산 납품",
+      farm: "농산물 직거래",
+      "tofu-maker": "생활용품 도매",
+    },
+    products: [
+      {
+        id: "mart-basket",
+        name: "신선 장바구니",
+        description: "신선 식품 모음 · 신선 식품과 채소",
+        price: 9.5,
+        popularity: 1.2,
+        cookMinutes: 2,
+        recipe: [
+          { ingredientId: "rice", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+        ],
+      },
+      {
+        id: "mart-meat",
+        name: "정육 팩",
+        description: "손님 인기 품목 · 정육과 채소",
+        price: 11,
+        popularity: 1.05,
+        cookMinutes: 2,
+        recipe: [
+          { ingredientId: "pork", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+        ],
+      },
+      {
+        id: "mart-living",
+        name: "생활용품 묶음",
+        description: "생활 필수품 · 생활용품과 신선 식품",
+        price: 8,
+        popularity: 0.9,
+        cookMinutes: 2,
+        recipe: [
+          { ingredientId: "tofu", quantity: 1 },
+          { ingredientId: "rice", quantity: 1 },
+        ],
+      },
+    ],
+  },
+  hotel: {
+    businessType: "hotel",
+    operationName: "호텔 운영 모듈",
+    summary: "객실 상품과 조식, 비품·서비스를 관리해.",
+    demandMultiplier: 0.45,
+    competitorPriceMultiplier: 2,
+    utilitiesMultiplier: 1.5,
+    serviceCapacityMultiplier: 1,
+    kitchenCapacityMultiplier: 1,
+    seatCapacityMultiplier: 1,
+    prepLabel: "준비",
+    productUnitLabel: "객실 상품",
+    productManagementLabel: "객실 상품 관리",
+    productDevelopLabel: "새 객실 상품 개발",
+    ingredientSectionLabel: "객실 비품 관리",
+    competitorLabel: "경쟁 호텔 평균 객실료",
+    competitorUnit: "실",
+    demandLabel: "오늘 예상 투숙객",
+    customerLabel: "투숙객",
+    customerUnit: "명",
+    introTitle: "작은 호텔 시작하기",
+    introDescription: "객실 상품과 서비스 품질을 관리하며 투숙객을 모아.",
+    seatLabel: "객실",
+    kitchenLabel: "조식·서비스 설비",
+    interiorLabel: "호텔 인테리어",
+    ingredientNames: { rice: "객실 비품", pork: "조식 재료", vegetables: "청소·세탁 용품", tofu: "웰컴 어메니티" },
+    ingredientUnits: { rice: "실", pork: "인분", vegetables: "회", tofu: "세트" },
+    supplierNames: {
+      "rice-mill": "호텔 비품 납품",
+      butcher: "조식 식자재",
+      farm: "세탁·청소 용품",
+      "tofu-maker": "웰컴 어메니티",
+    },
+    products: [
+      {
+        id: "hotel-standard",
+        name: "스탠다드 객실",
+        description: "기본 객실 · 비품과 청소 용품",
+        price: 24,
+        popularity: 1.2,
+        cookMinutes: 8,
+        recipe: [
+          { ingredientId: "rice", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+        ],
+      },
+      {
+        id: "hotel-deluxe",
+        name: "디럭스 객실",
+        description: "조식 포함 객실 · 비품, 조식, 어메니티",
+        price: 29,
+        popularity: 1.05,
+        cookMinutes: 10,
+        recipe: [
+          { ingredientId: "rice", quantity: 1 },
+          { ingredientId: "pork", quantity: 1 },
+          { ingredientId: "tofu", quantity: 1 },
+        ],
+      },
+      {
+        id: "hotel-suite",
+        name: "스위트 객실",
+        description: "프리미엄 객실 · 모든 비품과 서비스",
+        price: 30,
+        popularity: 0.85,
+        cookMinutes: 12,
+        recipe: [
+          { ingredientId: "rice", quantity: 1 },
+          { ingredientId: "pork", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+          { ingredientId: "tofu", quantity: 1 },
+        ],
+      },
+    ],
+  },
+  factory: {
+    businessType: "factory",
+    operationName: "공장 운영 모듈",
+    summary: "원자재와 생산 설비를 관리하고 완제품을 납품해.",
+    demandMultiplier: 0.5,
+    competitorPriceMultiplier: 2,
+    utilitiesMultiplier: 1.6,
+    serviceCapacityMultiplier: 1.2,
+    kitchenCapacityMultiplier: 1.5,
+    seatCapacityMultiplier: 1,
+    prepLabel: "생산",
+    productUnitLabel: "생산 품목",
+    productManagementLabel: "생산 품목 관리",
+    productDevelopLabel: "새 생산 품목 개발",
+    ingredientSectionLabel: "원자재·부품 관리",
+    competitorLabel: "경쟁 공장 평균 납품가",
+    competitorUnit: "건",
+    demandLabel: "오늘 예상 납품",
+    customerLabel: "납품",
+    customerUnit: "건",
+    introTitle: "작은 공장 시작하기",
+    introDescription: "원자재와 생산 설비, 납품 일정을 관리해.",
+    seatLabel: "생산 라인",
+    kitchenLabel: "생산 설비",
+    interiorLabel: "작업장 환경",
+    ingredientNames: { rice: "원자재 A", pork: "원자재 B", vegetables: "부품", tofu: "포장재" },
+    ingredientUnits: { rice: "개", pork: "개", vegetables: "개", tofu: "개" },
+    supplierNames: {
+      "rice-mill": "원자재 A 납품",
+      butcher: "원자재 B 납품",
+      farm: "부품 조달처",
+      "tofu-maker": "포장재 도매",
+    },
+    products: [
+      {
+        id: "factory-standard",
+        name: "표준 부품 세트",
+        description: "기본 납품 품목 · 원자재 A와 부품",
+        price: 22,
+        popularity: 1.15,
+        cookMinutes: 15,
+        recipe: [
+          { ingredientId: "rice", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+        ],
+      },
+      {
+        id: "factory-premium",
+        name: "고급 부품 세트",
+        description: "고급 납품 품목 · 원자재 B, 부품, 포장재",
+        price: 27,
+        popularity: 1,
+        cookMinutes: 18,
+        recipe: [
+          { ingredientId: "pork", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+          { ingredientId: "tofu", quantity: 1 },
+        ],
+      },
+      {
+        id: "factory-kit",
+        name: "산업용 키트",
+        description: "대형 납품 키트 · 모든 원자재와 부품",
+        price: 30,
+        popularity: 0.85,
+        cookMinutes: 20,
+        recipe: [
+          { ingredientId: "rice", quantity: 1 },
+          { ingredientId: "pork", quantity: 1 },
+          { ingredientId: "vegetables", quantity: 1 },
+          { ingredientId: "tofu", quantity: 1 },
+        ],
+      },
+    ],
+  },
+};
+
 const STAFF_NAMES = ["민지", "도윤", "서연", "지호", "하은", "준우", "수아", "현우"] as const;
 const REVIEW_AUTHORS = ["김*연", "박*준", "이*서", "최*우", "정*아", "한*민", "오*진", "윤*호"] as const;
 const POSITIVE_REVIEWS = [
@@ -754,6 +1190,24 @@ function getIngredientDefinition(id: IngredientId): IngredientDefinition {
   const definition = INGREDIENTS.find((item) => item.id === id);
   if (!definition) throw new Error(`알 수 없는 식재료: ${id}`);
   return definition;
+}
+
+export function getIndustryModule(businessType: BusinessTypeId): IndustryModuleDefinition {
+  const module = INDUSTRY_MODULES[businessType];
+  if (!module) throw new Error(`알 수 없는 업종 모듈: ${businessType}`);
+  return module;
+}
+
+export function getModuleIngredientName(businessType: BusinessTypeId, id: IngredientId): string {
+  return getIndustryModule(businessType).ingredientNames[id];
+}
+
+export function getModuleIngredientUnit(businessType: BusinessTypeId, id: IngredientId): string {
+  return getIndustryModule(businessType).ingredientUnits[id];
+}
+
+export function getModuleSupplierName(businessType: BusinessTypeId, id: SupplierId): string {
+  return getIndustryModule(businessType).supplierNames[id];
 }
 
 export function getStaffRole(role: StaffRole): StaffRoleDefinition {
@@ -828,6 +1282,7 @@ export function startBusiness(businessTypeId: BusinessTypeId): { state: Business
 export function createInitialState(businessType: BusinessTypeId = "restaurant"): BusinessState {
   const definition = BUSINESS_TYPES.find((item) => item.id === businessType) ?? BUSINESS_TYPES[0];
   if (!definition) throw new Error("업종 정보를 찾을 수 없습니다.");
+  const module = getIndustryModule(definition.id);
   const startDistrict = DISTRICTS.find((item) => item.id === definition.startingDistrictId);
   const ingredientBatches = INGREDIENTS.map((item) => ({
     id: `initial-${item.id}`,
@@ -882,7 +1337,7 @@ export function createInitialState(businessType: BusinessTypeId = "restaurant"):
     competitorPrice:
       definition.id === "restaurant" || !startDistrict
         ? 14
-        : calculateCompetitorPrice(1, startDistrict),
+        : Math.round(calculateCompetitorPrice(1, startDistrict) * module.competitorPriceMultiplier * 100) / 100,
     economyIndex: 1,
     ingredients: summarizeBatches(ingredientBatches),
     ingredientBatches,
@@ -904,7 +1359,7 @@ export function createInitialState(businessType: BusinessTypeId = "restaurant"):
       reorderPoint: Math.min(item.capacity, Math.max(10, Math.round((item.capacity * 0.15) / 5) * 5)),
       orderQuantity: ECONOMY.purchaseBatch,
     })),
-    menus: STARTING_MENUS.map((menu) => ({ ...menu, recipe: menu.recipe.map((part) => ({ ...part })) })),
+    menus: module.products.map((product) => ({ ...product, recipe: product.recipe.map((part) => ({ ...part })) })),
     history: [],
     secondBranch: null,
   };
@@ -1147,7 +1602,7 @@ function getRoleCapacity(state: BusinessState, role: StaffRole): number {
 }
 
 export function getServiceCapacity(state: BusinessState): number {
-  return getRoleCapacity(state, "service");
+  return Math.round(getRoleCapacity(state, "service") * getIndustryModule(state.businessType).serviceCapacityMultiplier);
 }
 
 export function getServiceScore(state: BusinessState): number {
@@ -1282,6 +1737,11 @@ function calculateCompetitorPrice(day: number, district: DistrictDefinition): nu
   return Math.round(clamp(basePrice * district.spendingPower, 8, 30) * 100) / 100;
 }
 
+function calculateModuleCompetitorPrice(day: number, district: DistrictDefinition, businessType: BusinessTypeId): number {
+  const multiplier = getIndustryModule(businessType).competitorPriceMultiplier;
+  return Math.round(calculateCompetitorPrice(day, district) * multiplier * 100) / 100;
+}
+
 export function moveDistrict(
   state: BusinessState,
   districtId: DistrictId,
@@ -1297,7 +1757,7 @@ export function moveDistrict(
       ...state,
       cash: state.cash - DISTRICT_POLICY.movingCost,
       districtId: district.id,
-      competitorPrice: calculateCompetitorPrice(state.day, district),
+      competitorPrice: calculateModuleCompetitorPrice(state.day, district, state.businessType),
     },
     moved: true,
   };
@@ -1310,7 +1770,8 @@ export function getKitchenEquipment(state: BusinessState): KitchenEquipment {
 }
 
 export function getKitchenCapacity(state: BusinessState): number {
-  return getKitchenEquipment(state).capacityMinutes + getRoleCapacity(state, "kitchen");
+  const base = getKitchenEquipment(state).capacityMinutes + getRoleCapacity(state, "kitchen");
+  return Math.round(base * getIndustryModule(state.businessType).kitchenCapacityMultiplier);
 }
 
 export function upgradeKitchen(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
@@ -1333,7 +1794,8 @@ export function getSeatUpgrade(state: BusinessState): SeatUpgrade {
 }
 
 export function getSeatCapacity(state: BusinessState): number {
-  return getSeatUpgrade(state).seats * SEAT_POLICY.turnsPerDay;
+  const base = getSeatUpgrade(state).seats * SEAT_POLICY.turnsPerDay;
+  return Math.round(base * getIndustryModule(state.businessType).seatCapacityMultiplier);
 }
 
 export function upgradeSeats(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
@@ -1685,7 +2147,7 @@ export function setAutoManage(
 }
 
 function createSecondBranchState(state: BusinessState, district: DistrictDefinition): BusinessState {
-  const base = createInitialState();
+  const base = createInitialState(state.businessType);
   const startDay = Math.max(1, state.day);
   const ingredientBatches = base.ingredientBatches.map((batch) => {
     const definition = getIngredientDefinition(batch.ingredientId);
@@ -1703,7 +2165,7 @@ function createSecondBranchState(state: BusinessState, district: DistrictDefinit
     day: startDay,
     cash: 0,
     districtId: district.id,
-    competitorPrice: calculateCompetitorPrice(startDay, district),
+    competitorPrice: calculateModuleCompetitorPrice(startDay, district, state.businessType),
     ingredientBatches,
     ingredients: summarizeBatches(ingredientBatches),
     autoOrderRules: base.autoOrderRules.map((rule) => ({ ...rule, enabled: true })),
@@ -1857,10 +2319,17 @@ export function estimateCustomerDemand(state: BusinessState): number {
   const reputationFactor = 0.65 + state.reputation / 125;
   const interiorFactor = 1 + getInteriorUpgrade(state).demandBonus;
   const brandFactor = 1 + getStoreGrade(state).demandBonus;
+  const module = getIndustryModule(state.businessType);
   return Math.max(
     0,
     Math.round(
-      ECONOMY.baseCustomers * weightedPriceFactor * reputationFactor * state.economyIndex * interiorFactor * brandFactor,
+      ECONOMY.baseCustomers *
+        weightedPriceFactor *
+        reputationFactor *
+        state.economyIndex *
+        interiorFactor *
+        brandFactor *
+        module.demandMultiplier,
     ),
   );
 }
@@ -1971,7 +2440,9 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     });
     deliveredOrders.push({
       orderId: order.id,
-      supplierName: supplier?.name ?? "공급업체",
+      supplierName: supplier
+        ? getModuleSupplierName(state.businessType, supplier.id)
+        : "공급업체",
       ingredientId: order.ingredientId,
       quantity: order.quantity,
       delayDays: order.delayDays,
@@ -2011,7 +2482,9 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     const supplier = SUPPLIERS.find((item) => item.id === placed.order!.supplierId);
     autoOrders.push({
       orderId: placed.order.id,
-      supplierName: supplier?.name ?? "공급업체",
+      supplierName: supplier
+        ? getModuleSupplierName(workingState.businessType, supplier.id)
+        : "공급업체",
       ingredientId: placed.order.ingredientId,
       quantity: placed.order.quantity,
       arrivesOn: placed.order.arrivesOn,
@@ -2101,7 +2574,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
   if (autoActive && discountAmount > 0) managerActions.push("임박 재료 할인");
   if (autoActive && adjustedSales > 0) managerActions.push("긴급 메뉴 조정");
   const rent = getDistrict(workingState).dailyRent;
-  const utilities = ECONOMY.dailyUtilities;
+  const utilities = Math.round(ECONOMY.dailyUtilities * getIndustryModule(workingState.businessType).utilitiesMultiplier);
   const franchiseResults: FranchiseResult[] = [];
   let royaltyIncome = 0;
   let franchise = state.franchise;
@@ -2216,7 +2689,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
   const brandAverageRating = Math.round((brandRatingTotal / brandReviewCount) * 10) / 10;
 
   const day = state.day + 1;
-  const competitorPrice = calculateCompetitorPrice(day, getDistrict(workingState));
+  const competitorPrice = calculateModuleCompetitorPrice(day, getDistrict(workingState), workingState.businessType);
   const economyIndex = clamp(1 + Math.sin(day * 0.31) * 0.06, 0.9, 1.1);
   const reliabilityBySupplier = new Map<SupplierId, number>(
     state.suppliers.map((item) => [item.supplierId, item.reliability]),

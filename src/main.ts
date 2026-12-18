@@ -26,12 +26,16 @@ import {
   getDistrict,
   getFranchiseDailyRevenue,
   getEffectiveMenuPrice,
+  getIndustryModule,
   getIngredientCapacity,
   getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
   getLogisticsLevel,
   getMenuCost,
+  getModuleIngredientName,
+  getModuleIngredientUnit,
+  getModuleSupplierName,
   getNextStoreGrade,
   getSeatCapacity,
   getSeatUpgrade,
@@ -100,7 +104,7 @@ app.innerHTML = `
       <div>
         <p class="eyebrow">CHOOSE YOUR BUSINESS</p>
         <h2>어떤 업종으로 창업할까?</h2>
-        <p class="muted">업종마다 시작 자금과 첫 상권이 달라. 지금은 음식점 운영 모듈을 플레이할 수 있고, 다른 업종은 순차적으로 열려.</p>
+        <p class="muted">업종마다 시작 자금과 첫 상권, 취급 품목과 원재료가 달라. 원하는 업종을 골라 첫 매장을 열어.</p>
       </div>
       <div id="startupTypes" class="startup-types"></div>
       <div id="startupDetail" class="startup-detail"></div>
@@ -121,7 +125,7 @@ app.innerHTML = `
   <main class="layout">
     <section class="main-column">
       <div class="intro-row">
-        <div><p class="eyebrow">YOUR FIRST BUSINESS</p><h1>작은 식당에서 시작하기</h1><p class="muted">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
+        <div><p class="eyebrow">YOUR FIRST BUSINESS</p><h1 id="introTitle">작은 식당에서 시작하기</h1><p class="muted" id="introDescription">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
         <span class="status-pill" id="businessStatus">영업 준비</span>
       </div>
       <section class="scene-card">
@@ -163,10 +167,10 @@ app.innerHTML = `
     </section>
     <aside class="management-column">
       <section class="panel">
-        <div class="section-heading"><div><p class="eyebrow">MENU MANAGEMENT</p><h2>메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
+        <div class="section-heading"><div><p class="eyebrow">OPERATIONS</p><h2 id="menuHeading">메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
         <div id="menuList" class="menu-list"></div>
         <div class="develop-block">
-          <div class="control-label"><span>새 메뉴 개발</span><strong>개발비 ${money(MENU_DEVELOPMENT.cost)}</strong></div>
+          <div class="control-label"><span id="developLabel">새 메뉴 개발</span><strong>개발비 ${money(MENU_DEVELOPMENT.cost)}</strong></div>
           <div class="develop-grid">
             <input id="newMenuName" type="text" maxlength="${MENU_DEVELOPMENT.nameMaxLength}" placeholder="새 메뉴 이름" aria-label="새 메뉴 이름">
             <input id="newMenuPrice" type="number" min="${ECONOMY.minimumPrice * 1_000}" max="${ECONOMY.maximumPrice * 1_000}" step="500" value="12000" aria-label="새 메뉴 판매가(원)">
@@ -182,7 +186,7 @@ app.innerHTML = `
           <label class="toggle-row"><input type="checkbox" id="discountExpiring"><span><b>임박 재료 할인</b><small>오늘·내일 만료되는 재료를 쓰는 메뉴를 ${expiryDiscountPercent}% 할인해 팔아. 손님이 늘고 남는 재료를 줄일 수 있어.</small></span></label>
           <label class="toggle-row"><input type="checkbox" id="emergencyMenuAdjust"><span><b>긴급 메뉴 조정</b><small>재료가 모자라거나 품절된 메뉴의 손님을 다른 판매 가능한 메뉴로 돌려.</small></span></label>
         </div>
-        <div class="section-heading ingredient-heading"><div><p class="eyebrow">KITCHEN STOCK</p><h2>식재료 관리</h2></div></div>
+        <div class="section-heading ingredient-heading"><div><p class="eyebrow">STOCK</p><h2 id="ingredientHeading">식재료 관리</h2></div></div>
         <div id="ingredientList" class="ingredient-list"></div>
         <p class="hint">자동 발주를 켜면 매일 영업 시작 전에 재고와 예정 물량의 합이 발주점 이하일 때 공급업체에 미리 결제하고 주문해.</p>
         <div class="section-heading supplier-heading"><div><p class="eyebrow">SUPPLY CHAIN</p><h2>공급업체 주문</h2></div></div>
@@ -218,9 +222,9 @@ app.innerHTML = `
       </section>
       <section class="panel market-panel">
         <div class="section-heading"><div><p class="eyebrow">LOCAL MARKET</p><h2>주변 상권</h2></div></div>
-        <div class="market-row"><span>경쟁 식당 평균 가격</span><strong id="competitorValue">-</strong></div>
+        <div class="market-row"><span id="competitorLabel">경쟁 식당 평균 가격</span><strong id="competitorValue">-</strong></div>
         <div class="market-row"><span>지역 경기 지수</span><strong id="economyValue">-</strong></div>
-        <div class="market-row"><span>오늘 예상 손님</span><strong id="demandValue">-</strong></div>
+        <div class="market-row"><span id="demandLabel">오늘 예상 손님</span><strong id="demandValue">-</strong></div>
         <div class="market-row"><span>매장 위생</span><strong id="hygieneValue">-</strong></div>
         <div class="market-row"><span>서비스 점수</span><strong id="serviceValue">-</strong></div>
         <div class="market-row"><span>예상 대기 시간</span><strong id="waitValue">-</strong></div>
@@ -266,6 +270,7 @@ function escapeHtml(value: string): string {
 }
 
 function renderMenus(): string {
+  const module = getIndustryModule(state.businessType);
   return state.menus.map((menu) => {
     const available = canPrepareMenu(state, menu);
     const cost = getMenuCost(menu);
@@ -277,7 +282,7 @@ function renderMenus(): string {
         <div class="menu-info">
           <strong>${name}</strong>
           <small>${escapeHtml(menu.description)}</small>
-          <small>조리 ${menu.cookMinutes}분 · 재료 원가 ${money(cost)} · 예상 마진 ${money(effectivePrice - cost)}</small>
+          <small>${module.prepLabel} ${menu.cookMinutes}분 · 원가 ${money(cost)} · 예상 마진 ${money(effectivePrice - cost)}</small>
           ${discounted ? `<span class="discount-tag">임박 재료 ${expiryDiscountPercent}% 할인 · 정가 ${money(menu.price)}</span>` : ""}
           ${available ? "" : '<span class="stock-warning">재료 부족으로 판매 불가</span>'}
         </div>
@@ -296,6 +301,8 @@ function renderMenus(): string {
 
 function renderIngredients(): string {
   return INGREDIENTS.map((definition) => {
+    const displayName = getModuleIngredientName(state.businessType, definition.id);
+    const displayUnit = getModuleIngredientUnit(state.businessType, definition.id);
     const stock = state.ingredients.find((item) => item.id === definition.id)?.quantity ?? 0;
     const capacity = getIngredientCapacity(state, definition);
     const percentage = Math.min(100, (stock / capacity) * 100);
@@ -314,7 +321,7 @@ function renderIngredients(): string {
     const orderQuantity = rule?.orderQuantity ?? 0;
     return `
       <article class="ingredient-item">
-        <div class="ingredient-top"><strong>${definition.name}</strong><span>${stock} / ${capacity} ${definition.unit}</span></div>
+        <div class="ingredient-top"><strong>${displayName}</strong><span>${stock} / ${capacity} ${displayUnit}</span></div>
         <div class="stock-track"><span style="width:${percentage}%"></span></div>
         <div class="ingredient-bottom">
           <small>구매 단가 ${money(definition.unitCost)} · ${expiryLabel}</small>
@@ -323,7 +330,7 @@ function renderIngredients(): string {
         </div>
         <div class="auto-row">
           <label class="auto-toggle"><input type="checkbox" data-auto-toggle="${definition.id}" ${rule?.enabled ? "checked" : ""}> 자동 발주</label>
-          <span class="auto-point"><button data-auto-point="${definition.id}" data-auto-delta="-10" aria-label="${definition.name} 발주점 낮추기">−</button><small>발주점 ${reorderPoint} · ${orderQuantity}${definition.unit}</small><button data-auto-point="${definition.id}" data-auto-delta="10" aria-label="${definition.name} 발주점 높이기">+</button></span>
+          <span class="auto-point"><button data-auto-point="${definition.id}" data-auto-delta="-10" aria-label="${displayName} 발주점 낮추기">−</button><small>발주점 ${reorderPoint} · ${orderQuantity}${displayUnit}</small><button data-auto-point="${definition.id}" data-auto-delta="10" aria-label="${displayName} 발주점 높이기">+</button></span>
         </div>
       </article>
     `;
@@ -332,8 +339,9 @@ function renderIngredients(): string {
 
 function renderSuppliers(): string {
   return SUPPLIERS.map((supplier) => {
+    const supplierName = getModuleSupplierName(state.businessType, supplier.id);
+    const ingredientName = getModuleIngredientName(state.businessType, supplier.ingredientId);
     const status = state.suppliers.find((item) => item.supplierId === supplier.id);
-    const ingredient = INGREDIENTS.find((item) => item.id === supplier.ingredientId);
     const unitPrice = status?.unitPrice ?? supplier.unitPrice;
     const reliability = Math.round(status?.reliability ?? supplier.reliability);
     const multiplier = status?.priceMultiplier ?? 1;
@@ -343,7 +351,7 @@ function renderSuppliers(): string {
     const trustClass = reliability < 75 ? "trust-low" : reliability >= 90 ? "trust-high" : "";
     return `
       <article class="supplier-card">
-        <div><strong>${supplier.name}</strong><small>${ingredient?.name ?? supplier.ingredientId} · 배송 ${supplier.deliveryDays}일 · <span class="${trustClass}">신뢰도 ${reliability}%</span></small></div>
+        <div><strong>${supplierName}</strong><small>${ingredientName} · 배송 ${supplier.deliveryDays}일 · <span class="${trustClass}">신뢰도 ${reliability}%</span></small></div>
         <div class="report-result"><strong>${money(unitPrice)}</strong><small class="${trendClass}">${trendLabel}</small></div>
       </article>
     `;
@@ -354,25 +362,30 @@ function renderSupplierOrders(): string {
   const pending = state.supplierOrders.filter((order) => order.status === "pending");
   if (!pending.length) return '<p class="empty-state">예약된 납품이 없어.</p>';
   return pending.map((order) => {
-    const supplier = SUPPLIERS.find((item) => item.id === order.supplierId);
-    const ingredient = INGREDIENTS.find((item) => item.id === order.ingredientId);
+    const supplierName = getModuleSupplierName(state.businessType, order.supplierId);
+    const ingredientName = getModuleIngredientName(state.businessType, order.ingredientId);
+    const ingredientUnit = getModuleIngredientUnit(state.businessType, order.ingredientId);
     const delayLabel = order.delayDays > 0 ? ` (예정 ${order.baseArrivesOn}일차, ${order.delayDays}일 지연)` : "";
     return '<article class="supplier-order-row"><div><strong>' +
-      (supplier?.name ?? "공급업체") + " · " + (ingredient?.name ?? order.ingredientId) +
-      '</strong><small>' + order.quantity + (ingredient?.unit ?? "개") +
+      supplierName + " · " + ingredientName +
+      '</strong><small>' + order.quantity + ingredientUnit +
       " · 주문 " + order.orderedOn + '일차</small></div><div class="report-result"><strong>' +
       order.arrivesOn + "일차 도착" + delayLabel + "</strong><small>" + money(order.totalCost) +
       " 결제 완료</small></div></article>";
   }).join("");
 }
 function renderReport(report: DailyReport): string {
+  const module = getIndustryModule(state.businessType);
   const sign = report.netProfit >= 0 ? "+" : "";
   const resultClass = report.netProfit >= 0 ? "positive" : "negative";
   const sales = report.menuSales.filter((sale) => sale.sold > 0)
     .map((sale) => `${escapeHtml(sale.menuName)} ${sale.sold}개`).join(" · ") || "판매 없음";
   const expiredCount = report.expiredIngredients.reduce((sum, item) => sum + item.quantity, 0);
+  const expiredUnit = report.expiredIngredients[0]
+    ? getModuleIngredientUnit(state.businessType, report.expiredIngredients[0].id)
+    : "개";
   const wasteLabel = expiredCount > 0
-    ? `폐기 ${expiredCount}인분 · 손실 ${money(report.expiredCost)}`
+    ? `폐기 ${expiredCount}${expiredUnit} · 손실 ${money(report.expiredCost)}`
     : "폐기 없음";
   const discountTotal = report.discountAmount;
   const adjustedCount = report.adjustedSales;
@@ -382,7 +395,7 @@ function renderReport(report: DailyReport): string {
   ]
     .filter(Boolean)
     .join(" · ");
-  const kitchenLabel = `주방 ${report.kitchenMinutesUsed} / ${report.kitchenMinutesCapacity}분 조리${report.kitchenLimited ? " · 처리량 한도" : ""}`;
+  const kitchenLabel = `${module.kitchenLabel} ${report.kitchenMinutesUsed} / ${report.kitchenMinutesCapacity}분 ${module.prepLabel}${report.kitchenLimited ? " · 처리량 한도" : ""}`;
   const experienceLabel = `위생 ${report.hygieneAfter.toFixed(1)} · 서비스 ${report.serviceScore} · 대기 ${report.waitMinutes}분 · 리뷰 ${report.reviewRating.toFixed(1)}/5`;
   const brandLabel = `매장 등급 ${escapeHtml(report.storeGrade)} · 누적 리뷰 ${report.brandReviewCount}개 · 브랜드 평점 ${report.brandAverageRating.toFixed(1)}/5`;
   const managerLabel = (report.managerActions ?? []).length
@@ -391,7 +404,7 @@ function renderReport(report: DailyReport): string {
   const branchLines = (report.branchResults ?? [])
     .map(
       (branch) =>
-        `<small class="branch-result">${escapeHtml(branch.branchName)} (${escapeHtml(branch.districtName)}) 손익 ${formatSignedMoney(branch.netProfit)} · 매출 ${money(branch.revenue)} · 손님 ${branch.customersServed}명</small>`,
+        `<small class="branch-result">${escapeHtml(branch.branchName)} (${escapeHtml(branch.districtName)}) 손익 ${formatSignedMoney(branch.netProfit)} · 매출 ${money(branch.revenue)} · ${module.customerLabel} ${branch.customersServed}${module.customerUnit}</small>`,
     )
     .join("");
   const franchiseResults = report.franchiseResults ?? [];
@@ -407,21 +420,30 @@ function renderReport(report: DailyReport): string {
     .join("");
   const deliveryLabel = report.deliveredOrders.length
     ? report.deliveredOrders
-        .map((delivery) => delivery.supplierName + "에서 " + delivery.quantity + "인분 납품" + ((delivery.delayDays ?? 0) > 0 ? ` (${delivery.delayDays}일 지연)` : ""))
+        .map(
+          (delivery) =>
+            delivery.supplierName +
+            "에서 " +
+            delivery.quantity +
+            getModuleIngredientUnit(state.businessType, delivery.ingredientId) +
+            " 납품" +
+            ((delivery.delayDays ?? 0) > 0 ? ` (${delivery.delayDays}일 지연)` : ""),
+        )
         .join(" · ")
     : "오늘 도착한 납품 없음";
   const autoOrders = report.autoOrders ?? [];
   const autoOrderLabel = autoOrders.length
     ? autoOrders
         .map((order) => {
-          const ingredient = INGREDIENTS.find((item) => item.id === order.ingredientId);
-          return `${order.supplierName} ${ingredient?.name ?? order.ingredientId} ${order.quantity}${ingredient?.unit ?? "개"} · ${order.arrivesOn}일차 도착${(order.delayDays ?? 0) > 0 ? ` (${order.delayDays}일 지연)` : ""}`;
+          const ingredientName = getModuleIngredientName(state.businessType, order.ingredientId);
+          const ingredientUnit = getModuleIngredientUnit(state.businessType, order.ingredientId);
+          return `${order.supplierName} ${ingredientName} ${order.quantity}${ingredientUnit} · ${order.arrivesOn}일차 도착${(order.delayDays ?? 0) > 0 ? ` (${order.delayDays}일 지연)` : ""}`;
         })
         .join(" · ")
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>손님 ${report.customersServed}명 / 예상 ${report.customersWanted}명</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>${module.customerLabel} ${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>매출 ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -642,6 +664,7 @@ function renderGrades(): string {
 }
 
 function renderFacilities(): string {
+  const module = getIndustryModule(state.businessType);
   const seat = getSeatUpgrade(state);
   const nextSeat = SEAT_UPGRADES.find((item) => item.level === seat.level + 1);
   const kitchen = getKitchenEquipment(state);
@@ -650,18 +673,18 @@ function renderFacilities(): string {
   const nextInterior = INTERIOR_UPGRADES.find((item) => item.level === interior.level + 1);
   return `
     <article class="facility-item">
-      <div class="facility-top"><strong>좌석 · ${seat.name}</strong><span>${seat.seats}석 · 하루 ${getSeatCapacity(state)}명</span></div>
-      <small>좌석이 많을수록 하루에 받을 수 있는 손님이 늘어.</small>
+      <div class="facility-top"><strong>${module.seatLabel} · ${seat.name}</strong><span>기본 ${seat.seats} · 하루 ${getSeatCapacity(state)}${module.customerUnit}</span></div>
+      <small>${module.seatLabel}가 많을수록 하루에 받을 수 있는 ${module.customerLabel}이 늘어.</small>
       <button class="buy-button" data-upgrade-facility="seat" ${nextSeat ? "" : "disabled"}>${nextSeat ? `${nextSeat.name} · ${money(nextSeat.upgradeCost)}` : "최고 단계"}</button>
     </article>
     <article class="facility-item">
-      <div class="facility-top"><strong>주방 · ${kitchen.name}</strong><span>하루 ${getKitchenCapacity(state)}분</span></div>
-      <small>조리 시간 한도를 늘려. 주방 직원을 더 두면 시간이 더 늘어.</small>
+      <div class="facility-top"><strong>${module.kitchenLabel} · ${kitchen.name}</strong><span>하루 ${getKitchenCapacity(state)}분</span></div>
+      <small>${module.prepLabel} 처리 한도를 늘려. 전담 직원을 더 두면 시간이 더 늘어.</small>
       <button class="buy-button" data-upgrade-facility="kitchen" ${nextKitchen ? "" : "disabled"}>${nextKitchen ? `${nextKitchen.name} · ${money(nextKitchen.upgradeCost)}` : "최고 단계"}</button>
     </article>
     <article class="facility-item">
-      <div class="facility-top"><strong>인테리어 · ${interior.name}</strong><span>손님 +${Math.round(interior.demandBonus * 100)}% · 리뷰 +${interior.reviewBonus.toFixed(1)}</span></div>
-      <small>분위기가 좋아지면 손님이 늘고 리뷰 평점이 올라가.</small>
+      <div class="facility-top"><strong>${module.interiorLabel} · ${interior.name}</strong><span>${module.customerLabel} +${Math.round(interior.demandBonus * 100)}% · 리뷰 +${interior.reviewBonus.toFixed(1)}</span></div>
+      <small>${module.customerLabel}이 늘고 리뷰 평점이 올라가.</small>
       <button class="buy-button" data-upgrade-facility="interior" ${nextInterior ? "" : "disabled"}>${nextInterior ? `${nextInterior.name} · ${money(nextInterior.upgradeCost)}` : "최고 단계"}</button>
     </article>
   `;
@@ -713,8 +736,17 @@ function renderStaff(): string {
 }
 
 function render(): void {
+  const module = getIndustryModule(state.businessType);
   $("#sceneTitle").textContent = state.businessName;
-  $("#businessTypeCaption").textContent = `${getBusinessType(state.businessType).name} · 나의 첫 번째 매장`;
+  $("#businessTypeCaption").textContent = `${getBusinessType(state.businessType).name} · ${module.operationName}`;
+  $("#introTitle").textContent = module.introTitle;
+  $("#introDescription").textContent = module.introDescription;
+  $("#menuHeading").textContent = module.productManagementLabel;
+  $("#developLabel").textContent = module.productDevelopLabel;
+  $("#ingredientHeading").textContent = module.ingredientSectionLabel;
+  $("#competitorLabel").textContent = module.competitorLabel;
+  $("#demandLabel").textContent = module.demandLabel;
+  $<HTMLInputElement>("#newMenuName").placeholder = `새 ${module.productUnitLabel} 이름`;
   $("#cashValue").textContent = money(state.cash);
   $("#reputationValue").textContent = `${Math.round(state.reputation)} / 100`;
   const grade = getStoreGrade(state);
@@ -763,9 +795,9 @@ function render(): void {
     ? `${state.manager.name} · ${autoActive ? "자동 운영 중" : "자동 운영 꺼짐"}`
     : "미고용";
   $("#managerPanel").innerHTML = renderManager();
-  $("#competitorValue").textContent = `${money(state.competitorPrice)} / 인`;
+  $("#competitorValue").textContent = `${money(state.competitorPrice)} / ${module.competitorUnit}`;
   $("#economyValue").textContent = `${Math.round(state.economyIndex * 100)}%`;
-  $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}명`;
+  $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}${module.customerUnit}`;
   $("#hygieneValue").textContent = `${state.hygiene.toFixed(1)} / 100`;
   $("#serviceValue").textContent = `${getServiceScore(state)} / 100`;
   $("#waitValue").textContent = `약 ${estimateWaitMinutes(state)}분`;
@@ -779,7 +811,16 @@ function render(): void {
   $("#districtCompetition").textContent = `${district.competition.toFixed(2)}×`;
   $("#districtRent").textContent = `${money(district.dailyRent)} / 일`;
   $("#districtList").innerHTML = renderDistricts();
-  $("#menuCount").textContent = `${state.menus.length}개 메뉴`;
+  $("#menuCount").textContent = `${state.menus.length}개 ${module.productUnitLabel}`;
+  for (const label of document.querySelectorAll<HTMLLabelElement>(".recipe-pick")) {
+    const input = label.querySelector<HTMLInputElement>("[data-recipe-ingredient]");
+    const ingredientId = input?.dataset.recipeIngredient as IngredientId | undefined;
+    if (!input || !ingredientId) continue;
+    const ingredientName = getModuleIngredientName(state.businessType, ingredientId);
+    const text = label.querySelector("span");
+    if (text) text.textContent = ingredientName;
+    input.setAttribute("aria-label", `${ingredientName} 수량`);
+  }
   $("#menuList").innerHTML = renderMenus();
   $("#ingredientList").innerHTML = renderIngredients();
   $("#supplierList").innerHTML = renderSuppliers();
@@ -791,7 +832,7 @@ function render(): void {
   const seat = getSeatUpgrade(state);
   const kitchen = getKitchenEquipment(state);
   const interior = getInteriorUpgrade(state);
-  $("#facilityValue").textContent = `좌석 ${seat.level} · 주방 ${kitchen.level} · 인테리어 ${interior.level}`;
+  $("#facilityValue").textContent = `${module.seatLabel} ${seat.level} · ${module.kitchenLabel} ${kitchen.level} · ${module.interiorLabel} ${interior.level}`;
   $("#facilityList").innerHTML = renderFacilities();
 }
 
@@ -897,7 +938,7 @@ function updateMenuCostPreview(): void {
     0,
   );
   const label = document.querySelector("#newMenuCost");
-  if (label) label.textContent = `예상 원가 ${money(cost)} · 조리 ${calculateCookMinutes(recipe)}분`;
+  if (label) label.textContent = `예상 원가 ${money(cost)} · ${getIndustryModule(state.businessType).prepLabel} ${calculateCookMinutes(recipe)}분`;
 }
 
 $("#menuList").addEventListener("click", (event) => {
@@ -960,7 +1001,7 @@ $("#ingredientList").addEventListener("click", (event) => {
   if (!ingredientId) return;
   const result = buyIngredient(state, ingredientId);
   state = result.state;
-  showMessage(result.purchased ? `${result.purchased}인분 구매 완료` : "구매할 수 없어.");
+  showMessage(result.purchased ? `${result.purchased}${getModuleIngredientUnit(state.businessType, ingredientId)} 구매 완료` : "구매할 수 없어.");
   render();
 });
 
@@ -976,7 +1017,7 @@ $("#ingredientList").addEventListener("click", (event) => {
   if (result.order) {
     const supplier = SUPPLIERS.find((item) => item.id === result.order!.supplierId);
     const delayText = result.order.delayDays > 0 ? ` (${result.order.delayDays}일 지연 예상)` : "";
-    showMessage((supplier?.name ?? "공급업체") + " 주문 완료 · " + result.order.arrivesOn + "일차 도착" + delayText);
+    showMessage((supplier ? getModuleSupplierName(state.businessType, supplier.id) : "공급업체") + " 주문 완료 · " + result.order.arrivesOn + "일차 도착" + delayText);
   } else {
     showMessage(result.reason ?? "주문할 수 없어.");
   }
@@ -1249,9 +1290,11 @@ function renderStartup(): void {
   }).join("");
   const type = getBusinessType(selectedBusinessType);
   const district = DISTRICTS.find((item) => item.id === type.startingDistrictId);
+  const operation = getIndustryModule(type.id);
   $("#startupDetail").innerHTML = `
-    <h3>${escapeHtml(type.name)}</h3>
+    <h3>${escapeHtml(type.name)} · ${escapeHtml(operation.operationName)}</h3>
     <p class="hint">${escapeHtml(type.description)}</p>
+    <p class="hint">${escapeHtml(operation.summary)}</p>
     <div class="startup-stats">
       <div><small>시작 자금</small><strong>${money(type.startingCash)}</strong></div>
       <div><small>첫 상권</small><strong>${escapeHtml(district?.name ?? type.startingDistrictId)}</strong></div>

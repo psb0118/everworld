@@ -27,12 +27,16 @@ import {
   getDistrict,
   getEffectiveMenuPrice,
   getFranchiseDailyRevenue,
+  getIndustryModule,
   getIngredientCapacity,
   getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
   getLogisticsLevel,
   getMenuCost,
+  getModuleIngredientName,
+  getModuleIngredientUnit,
+  getModuleSupplierName,
   getNextStoreGrade,
   getPurchaseDiscount,
   getSeatCapacity,
@@ -1790,7 +1794,14 @@ describe("industry selection startup system", () => {
       expect.arrayContaining(["음식점", "카페", "편의점", "마트", "호텔", "공장"]),
     );
     expect(new Set(BUSINESS_TYPES.map((type) => type.id)).size).toBe(BUSINESS_TYPES.length);
-    expect(BUSINESS_TYPES.filter((type) => type.playable).map((type) => type.id)).toEqual(["restaurant"]);
+    expect(BUSINESS_TYPES.filter((type) => type.playable).map((type) => type.id)).toEqual([
+      "restaurant",
+      "cafe",
+      "convenience",
+      "mart",
+      "hotel",
+      "factory",
+    ]);
     for (const type of BUSINESS_TYPES) {
       expect(type.startingCash).toBeGreaterThan(0);
       expect(type.startingReputation).toBeGreaterThan(0);
@@ -1804,25 +1815,20 @@ describe("industry selection startup system", () => {
     expect(restaurant.startingDistrictId).toBe("station");
   });
 
-  it("starts only playable industries and rejects unknown or locked ones", () => {
-    const started = startBusiness("restaurant");
-    expect(started.state).not.toBeNull();
-    if (!started.state) throw new Error("restaurant should start");
-    expect(started.state.businessType).toBe("restaurant");
-    expect(started.state.businessName).toBe(getBusinessType("restaurant").defaultName);
-    expect(started.state.cash).toBe(getBusinessType("restaurant").startingCash);
-    expect(started.state.reputation).toBe(getBusinessType("restaurant").startingReputation);
-    expect(started.state.districtId).toBe(getBusinessType("restaurant").startingDistrictId);
+  it("starts every industry and rejects unknown industries", () => {
+    for (const type of BUSINESS_TYPES) {
+      const started = startBusiness(type.id);
+      expect(started.state).not.toBeNull();
+      if (!started.state) throw new Error(`${type.id} should start`);
+      expect(started.state.businessType).toBe(type.id);
+      expect(started.state.businessName).toBe(type.defaultName);
+      expect(started.state.cash).toBe(type.startingCash);
+      expect(started.state.reputation).toBe(type.startingReputation);
+      expect(started.state.districtId).toBe(type.startingDistrictId);
+    }
     const unknown = startBusiness("spaceport" as BusinessTypeId);
     expect(unknown.state).toBeNull();
     expect(unknown.reason).toContain("알 수 없는");
-    const locked = BUSINESS_TYPES.find((type) => !type.playable);
-    expect(locked).toBeDefined();
-    if (!locked) return;
-    const result = startBusiness(locked.id);
-    expect(result.state).toBeNull();
-    expect(result.reason).toContain(locked.name);
-    expect(result.reason).toContain("준비 중");
   });
 
   it("uses the selected industry profile for the initial state", () => {
@@ -1847,5 +1853,102 @@ describe("industry selection startup system", () => {
     expect(opened.opened).toBe(true);
     expect(opened.state.secondBranch?.businessType).toBe("restaurant");
     expect(opened.state.secondBranch?.businessName).toBe(SECOND_STORE_POLICY.name);
+  });
+});
+
+describe("cafe, convenience, mart, hotel, and factory operation modules", () => {
+  const nonRestaurantTypes: BusinessTypeId[] = ["cafe", "convenience", "mart", "hotel", "factory"];
+
+  it("defines distinct products, materials, and suppliers for every module", () => {
+    for (const type of BUSINESS_TYPES) {
+      const module = getIndustryModule(type.id);
+      expect(module.businessType).toBe(type.id);
+      expect(module.operationName).toContain(type.name);
+      expect(module.products.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(module.products.map((product) => product.id)).size).toBe(module.products.length);
+      for (const product of module.products) {
+        expect(product.name.length).toBeGreaterThan(0);
+        expect(product.price).toBeGreaterThanOrEqual(ECONOMY.minimumPrice);
+        expect(product.price).toBeLessThanOrEqual(ECONOMY.maximumPrice);
+        expect(product.recipe.length).toBeGreaterThan(0);
+        expect(
+          product.recipe.every(
+            (part) => part.quantity > 0 && INGREDIENTS.some((item) => item.id === part.ingredientId),
+          ),
+        ).toBe(true);
+      }
+      expect(new Set(Object.values(module.ingredientNames)).size).toBe(INGREDIENTS.length);
+      expect(Object.values(module.supplierNames).every((name) => name.length > 0)).toBe(true);
+      expect(module.demandMultiplier).toBeGreaterThan(0);
+      expect(module.competitorPriceMultiplier).toBeGreaterThan(0);
+      expect(module.utilitiesMultiplier).toBeGreaterThan(0);
+    }
+    expect(getIndustryModule("cafe").products.map((product) => product.name)).not.toEqual(
+      getIndustryModule("restaurant").products.map((product) => product.name),
+    );
+    expect(getIndustryModule("cafe").summary).not.toBe(getIndustryModule("factory").summary);
+  });
+
+  it("starts each non-restaurant industry with its module products and material names", () => {
+    for (const type of nonRestaurantTypes) {
+      const definition = getBusinessType(type);
+      const module = getIndustryModule(type);
+      const started = startBusiness(type).state;
+      if (!started) throw new Error(`${type} should start`);
+      expect(started.businessType).toBe(type);
+      expect(started.menus.map((menu) => menu.name)).toEqual(module.products.map((product) => product.name));
+      expect(started.menus.map((menu) => menu.id)).toEqual(module.products.map((product) => product.id));
+      expect(getModuleIngredientName(type, "rice")).toBe(module.ingredientNames.rice);
+      expect(getModuleIngredientUnit(type, "rice")).toBe(module.ingredientUnits.rice);
+      expect(getModuleSupplierName(type, "rice-mill")).toBe(module.supplierNames["rice-mill"]);
+      expect(started.businessName).toBe(definition.defaultName);
+      expect(started.districtId).toBe(definition.startingDistrictId);
+      expect(estimateCustomerDemand(started)).toBeGreaterThan(0);
+    }
+  });
+
+  it("runs one business day for every non-restaurant module with its own costs and products", () => {
+    for (const type of nonRestaurantTypes) {
+      const module = getIndustryModule(type);
+      const started = startBusiness(type).state;
+      if (!started) throw new Error(`${type} should start`);
+      const next = runBusinessDay(started);
+      const report = next.history[0];
+      if (!report) throw new Error(`${type} should produce a report`);
+      expect(next.day).toBe(2);
+      expect(report.revenue).toBeGreaterThan(0);
+      expect(report.menuSales.map((sale) => sale.menuName)).toEqual(module.products.map((product) => product.name));
+      expect(report.menuSales.some((sale) => sale.sold > 0)).toBe(true);
+      expect(report.utilities).toBe(Math.round(ECONOMY.dailyUtilities * module.utilitiesMultiplier));
+      expect(Number.isFinite(next.cash)).toBe(true);
+      expect(Number.isFinite(report.netProfit)).toBe(true);
+      expect(next.cash).toBeCloseTo(started.cash + report.netCashFlow, 5);
+      expect(next.reputation).toBeGreaterThanOrEqual(0);
+      expect(next.reputation).toBeLessThanOrEqual(100);
+      expect(next.competitorPrice).toBeGreaterThan(0);
+      expect(report.brandReviewCount).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("applies module capacity multipliers and keeps the module on a second branch", () => {
+    for (const type of nonRestaurantTypes) {
+      const module = getIndustryModule(type);
+      const started = startBusiness(type).state;
+      if (!started) throw new Error(`${type} should start`);
+      expect(getServiceCapacity(started)).toBe(Math.round(60 * module.serviceCapacityMultiplier));
+      expect(getKitchenCapacity(started)).toBe(Math.round(900 * module.kitchenCapacityMultiplier));
+      expect(getSeatCapacity(started)).toBe(Math.round(70 * module.seatCapacityMultiplier));
+    }
+    const cafe = startBusiness("cafe").state;
+    if (!cafe) throw new Error("cafe should start");
+    const opened = openSecondBranch(cafe, "station");
+    expect(opened.opened).toBe(true);
+    expect(opened.state.secondBranch?.businessType).toBe("cafe");
+    expect(opened.state.secondBranch?.menus.map((menu) => menu.name)).toEqual(
+      getIndustryModule("cafe").products.map((product) => product.name),
+    );
+    expect(opened.state.secondBranch?.businessName).toBe(SECOND_STORE_POLICY.name);
+    const next = runBusinessDay(opened.state);
+    expect(next.history[0]?.branchResults[0]?.revenue).toBeGreaterThan(0);
   });
 });
