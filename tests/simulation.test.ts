@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACQUISITION_POLICY,
+  ACQUISITION_TARGETS,
+  acquireCompany,
   BUSINESS_TYPES,
   buyIngredient,
   calculateCookMinutes,
@@ -22,6 +25,7 @@ import {
   FINANCE_POLICY,
   FRANCHISE_POLICY,
   getAccountingSummary,
+  getAcquisitionTarget,
   getBrandAverageRating,
   getBusinessType,
   getCreditLimit,
@@ -48,6 +52,7 @@ import {
   getStaffRoleName,
   getStaffSummary,
   getStoreGrade,
+  getSubsidiaryForecast,
   hireEmployee,
   hireManager,
   HEADQUARTERS_POLICY,
@@ -2069,5 +2074,163 @@ describe("common accounting, HR, and brand systems across industries", () => {
     }
     expect(getIndustryModule("cafe").gradeNames[0]).not.toBe(getIndustryModule("restaurant").gradeNames[0]);
     expect(getIndustryModule("hotel").gradeNames[2]).toContain("호텔");
+  });
+});
+
+describe("corporate acquisitions and subsidiaries", () => {
+  it("validates headquarters, reputation, cash, and duplicate acquisitions", () => {
+    const initial = createInitialState();
+    expect(initial.acquisition.subsidiaries).toHaveLength(0);
+    expect(initial.acquisition.totalInvested).toBe(0);
+    expect(initial.acquisition.totalSubsidiaryProfit).toBe(0);
+    const target = getAcquisitionTarget("cafe-chain");
+    expect(target.requiredReputation).toBeLessThanOrEqual(initial.reputation);
+    const noHeadquarters = acquireCompany(initial, target.id);
+    expect(noHeadquarters.acquired).toBe(false);
+    expect(noHeadquarters.reason).toContain("본사");
+    const corporate = { ...initial, headquarters: { established: true, logisticsLevel: 0 } };
+    expect(acquireCompany(corporate, "unknown").reason).toContain("찾을 수");
+    const lowReputation = acquireCompany({ ...corporate, reputation: target.requiredReputation - 1 }, target.id);
+    expect(lowReputation.acquired).toBe(false);
+    expect(lowReputation.reason).toContain("평판");
+    const lowCash = acquireCompany({ ...corporate, cash: target.askingPrice - 1 }, target.id);
+    expect(lowCash.acquired).toBe(false);
+    expect(lowCash.reason).toContain("자금");
+    const bought = acquireCompany(corporate, target.id);
+    expect(bought.acquired).toBe(true);
+    expect(bought.subsidiary?.id).toBe(target.id);
+    expect(bought.state.cash).toBe(corporate.cash - target.askingPrice);
+    expect(bought.state.acquisition.subsidiaries).toHaveLength(1);
+    expect(bought.state.acquisition.totalInvested).toBe(target.askingPrice);
+    const again = acquireCompany(bought.state, target.id);
+    expect(again.acquired).toBe(false);
+    expect(again.reason).toContain("이미");
+  });
+
+  it("adds daily subsidiary profit to profit, tax, cash flow, and reports", () => {
+    const target = getAcquisitionTarget("cafe-chain");
+    const corporate = {
+      ...createInitialState(),
+      cash: 100_000,
+      reputation: 60,
+      headquarters: { established: true, logisticsLevel: 0 },
+    };
+    const bought = acquireCompany(corporate, target.id);
+    expect(bought.acquired).toBe(true);
+    const next = runBusinessDay(bought.state);
+    const report = next.history[0];
+    if (!report) throw new Error("daily report expected");
+    const forecast = getSubsidiaryForecast(bought.state, target);
+    expect(forecast.profit).toBeGreaterThan(target.baseDailyProfit);
+    expect(report.subsidiaryIncome).toBe(forecast.profit);
+    expect(report.subsidiaryResults).toEqual([
+      {
+        id: target.id,
+        name: target.name,
+        businessType: target.businessType,
+        revenue: forecast.revenue,
+        profit: forecast.profit,
+      },
+    ]);
+    expect(next.acquisition.subsidiaries[0]?.lastProfit).toBe(forecast.profit);
+    expect(next.acquisition.subsidiaries[0]?.totalProfit).toBe(forecast.profit);
+    expect(next.acquisition.totalSubsidiaryProfit).toBe(forecast.profit);
+    const accounting = getAccountingSummary(report);
+    expect(accounting.subsidiaryIncome).toBe(report.subsidiaryIncome);
+    expect(accounting.operatingProfit).toBeCloseTo(
+      report.netProfit + report.interestExpense + report.tax,
+      5,
+    );
+    const baseState = {
+      ...bought.state,
+      acquisition: {
+        subsidiaries: [],
+        totalInvested: bought.state.acquisition.totalInvested,
+        totalSubsidiaryProfit: 0,
+      },
+    };
+    const baseNext = runBusinessDay(baseState);
+    const baseReport = baseNext.history[0];
+    if (!baseReport) throw new Error("base report expected");
+    const baseAccounting = getAccountingSummary(baseReport);
+    expect(report.revenue).toBe(baseReport.revenue);
+    expect(accounting.operatingProfit).toBeCloseTo(
+      baseAccounting.operatingProfit + report.subsidiaryIncome,
+      5,
+    );
+    expect(report.operatingCashFlow).toBeCloseTo(
+      baseReport.operatingCashFlow + report.subsidiaryIncome - (report.tax - baseReport.tax),
+      5,
+    );
+    expect(report.netProfit).toBeCloseTo(
+      baseReport.netProfit + report.subsidiaryIncome * (1 - ECONOMY.taxRate),
+      5,
+    );
+    expect(next.cash).toBeCloseTo(bought.state.cash + report.netCashFlow, 5);
+  });
+
+  it("scales subsidiary income with logistics and brand reputation", () => {
+    const target = getAcquisitionTarget("mart-chain");
+    const base = {
+      ...createInitialState(),
+      cash: 100_000,
+      reputation: target.requiredReputation,
+      headquarters: { established: true, logisticsLevel: 0 },
+    };
+    const upgraded = {
+      ...base,
+      reputation: target.requiredReputation + 10,
+      headquarters: { established: true, logisticsLevel: 2 },
+    };
+    const baseForecast = getSubsidiaryForecast(base, target);
+    const upgradedForecast = getSubsidiaryForecast(upgraded, target);
+    expect(baseForecast.profit).toBe(target.baseDailyProfit);
+    expect(baseForecast.revenue).toBe(target.baseDailyRevenue);
+    expect(upgradedForecast.profit).toBe(
+      Math.round(
+        target.baseDailyProfit *
+          (1 +
+            2 * ACQUISITION_POLICY.synergyPerLogisticsLevel +
+            10 * ACQUISITION_POLICY.synergyPerReputation),
+      ),
+    );
+    expect(upgradedForecast.profit).toBeGreaterThan(baseForecast.profit);
+    expect(upgradedForecast.revenue).toBeGreaterThan(baseForecast.revenue);
+    const acquired = acquireCompany(upgraded, target.id);
+    expect(acquired.acquired).toBe(true);
+    const next = runBusinessDay(acquired.state);
+    expect(next.history[0]?.subsidiaryIncome).toBe(upgradedForecast.profit);
+  });
+
+  it("combines multiple subsidiaries in one business day", () => {
+    const corporate = {
+      ...createInitialState(),
+      cash: 200_000,
+      reputation: 65,
+      headquarters: { established: true, logisticsLevel: 1 },
+    };
+    const ids = ["cafe-chain", "convenience-chain", "mart-chain"];
+    let state = corporate;
+    for (const id of ids) {
+      const result = acquireCompany(state, id);
+      expect(result.acquired).toBe(true);
+      state = result.state;
+    }
+    expect(state.acquisition.subsidiaries).toHaveLength(3);
+    expect(state.acquisition.totalInvested).toBe(
+      ACQUISITION_TARGETS.filter((target) => ids.includes(target.id)).reduce(
+        (sum, target) => sum + target.askingPrice,
+        0,
+      ),
+    );
+    const next = runBusinessDay(state);
+    const report = next.history[0];
+    if (!report) throw new Error("daily report expected");
+    const expected = ids.map((id) => getSubsidiaryForecast(state, getAcquisitionTarget(id)).profit);
+    expect(report.subsidiaryResults.map((item) => item.id)).toEqual(ids);
+    expect(report.subsidiaryIncome).toBe(expected.reduce((sum, value) => sum + value, 0));
+    expect(next.acquisition.subsidiaries).toHaveLength(3);
+    expect(next.acquisition.totalSubsidiaryProfit).toBe(report.subsidiaryIncome);
+    expect(report.tax).toBeGreaterThan(0);
   });
 });

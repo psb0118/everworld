@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import "./style.css";
 import {
+  ACQUISITION_TARGETS,
+  acquireCompany,
   BUSINESS_TYPES,
   buyIngredient,
   calculateCookMinutes,
@@ -41,6 +43,7 @@ import {
   getSeatCapacity,
   getSeatUpgrade,
   getServiceScore,
+  getSubsidiaryForecast,
   getStaffRole,
   getStaffRoleName,
   getStaffSummary,
@@ -158,6 +161,10 @@ app.innerHTML = `
       <section class="franchise-panel panel">
         <div class="section-heading"><div><p class="eyebrow">FRANCHISE</p><h2>프랜차이즈와 가맹점 관리</h2></div><span class="grade-badge" id="franchiseBadge">-</span></div>
         <div id="franchisePanel"></div>
+      </section>
+      <section class="acquisition-panel panel">
+        <div class="section-heading"><div><p class="eyebrow">M&amp;A</p><h2>기업 인수와 자회사</h2></div><span class="grade-badge" id="acquisitionBadge">-</span></div>
+        <div id="acquisitionPanel"></div>
       </section>
       <section class="finance-panel panel">
         <div class="section-heading"><div><p class="eyebrow">FINANCE</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
@@ -418,9 +425,18 @@ function renderReport(report: DailyReport): string {
     royaltyIncome > 0 || franchiseResults.length > 0
       ? `프랜차이즈 로열티 ${formatSignedMoney(royaltyIncome)} · 가맹점 ${franchiseResults.length - leftCount}곳${leftCount > 0 ? ` · 계약 종료 ${leftCount}곳` : ""}`
       : "";
+  const subsidiaryResults = report.subsidiaryResults ?? [];
+  const subsidiaryIncome = report.subsidiaryIncome ?? 0;
+  const subsidiaryLabel = subsidiaryResults.length
+    ? `자회사 수익 ${formatSignedMoney(subsidiaryIncome)} · ${subsidiaryResults
+        .map((result) => `${escapeHtml(result.name)} ${formatSignedMoney(result.profit)}`)
+        .join(" · ")}`
+    : "";
   const financeLabel = `현금 흐름: 영업 ${formatSignedMoney(report.operatingCashFlow)} · 이자 ${money(report.interestExpense)} · 세금 ${money(report.tax)}${report.loanRepayment > 0 ? ` · 대출 상환 ${money(report.loanRepayment)}` : ""} · 순변화 ${formatSignedMoney(report.netCashFlow)}`;
   const accounting = getAccountingSummary(report);
-  const accountingLabel = `공통 회계: ${module.revenueLabel} ${money(accounting.revenue)} · ${module.materialCostLabel} ${money(accounting.materialCost)} · ${module.laborCostLabel} ${money(accounting.laborCost)} · 영업이익 ${formatSignedMoney(accounting.operatingProfit)} · 순이익 ${formatSignedMoney(accounting.netProfit)}`;
+  const subsidiaryAccountingLabel =
+    accounting.subsidiaryIncome !== 0 ? ` · 자회사 수익 ${money(accounting.subsidiaryIncome)}` : "";
+  const accountingLabel = `공통 회계: ${module.revenueLabel} ${money(accounting.revenue)} · ${module.materialCostLabel} ${money(accounting.materialCost)} · ${module.laborCostLabel} ${money(accounting.laborCost)}${subsidiaryAccountingLabel} · 영업이익 ${formatSignedMoney(accounting.operatingProfit)} · 순이익 ${formatSignedMoney(accounting.netProfit)}`;
   const reviewLines = report.reviews
     .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
     .join("");
@@ -449,7 +465,7 @@ function renderReport(report: DailyReport): string {
     : "";
   return `
     <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>${module.customerLabel} ${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</small><small class="muted">${accountingLabel}</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
+      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>${module.customerLabel} ${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</small><small class="muted">${accountingLabel}</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}${subsidiaryLabel ? `<small class="branch-result">${subsidiaryLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
       <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>${module.revenueLabel} ${money(report.revenue)}</small></div>
     </article>
   `;
@@ -489,6 +505,7 @@ function renderFinancePanel(): string {
         `<div class="branch-pl-row"><span>${module.revenueLabel}</span><strong>${money(accounting.revenue)}</strong></div>`,
         `<div class="branch-pl-row"><span>${module.materialCostLabel}</span><strong>${money(accounting.materialCost)}</strong></div>`,
         `<div class="branch-pl-row"><span>${module.laborCostLabel}</span><strong>${money(accounting.laborCost)}</strong></div>`,
+        `<div class="branch-pl-row"><span>자회사 수익</span><strong>${money(accounting.subsidiaryIncome)}</strong></div>`,
         `<div class="branch-pl-row"><span>임대료</span><strong>${money(accounting.rent)}</strong></div>`,
         `<div class="branch-pl-row"><span>공과금</span><strong>${money(accounting.utilities)}</strong></div>`,
         `<div class="branch-pl-row total"><span>영업이익</span><strong>${formatSignedMoney(accounting.operatingProfit)}</strong></div>`,
@@ -524,6 +541,45 @@ function renderFinancePanel(): string {
       <div class="branch-top"><strong>현금 흐름</strong><span>본점 최근 영업 기준</span></div>
       ${flowRows}
     </div>
+  `;
+}
+
+function renderAcquisitionPanel(): string {
+  const acquisition = state.acquisition;
+  const targets = ACQUISITION_TARGETS.map((target) => {
+    const owned = acquisition.subsidiaries.find((item) => item.id === target.id);
+    const forecast = getSubsidiaryForecast(state, target);
+    const typeName = getBusinessType(target.businessType).name;
+    const forecastLabel = `${typeName} · 필요 평판 ${target.requiredReputation} · 예상 하루 매출 ${money(forecast.revenue)} · 예상 하루 수익 ${money(forecast.profit)}`;
+    if (owned) {
+      return `
+        <article class="franchise-item acquisition-item">
+          <div class="branch-top"><strong>${escapeHtml(target.name)}</strong><span>${owned.acquiredOn}일차 인수 · ${money(owned.purchasePrice)}</span></div>
+          <small>${forecastLabel}</small>
+          <small>최근 수익 ${money(owned.lastProfit)} · 누적 수익 ${money(owned.totalProfit)}</small>
+        </article>
+      `;
+    }
+    return `
+      <article class="franchise-item acquisition-item">
+        <div class="branch-top"><strong>${escapeHtml(target.name)}</strong><span>${typeName} · 인수 ${money(target.askingPrice)}</span></div>
+        <small>${escapeHtml(target.description)}</small>
+        <small>${forecastLabel}</small>
+        <button class="buy-button" data-acquire-company="${target.id}">기업 인수 · ${money(target.askingPrice)}</button>
+      </article>
+    `;
+  }).join("");
+  const note = state.headquarters.established
+    ? "인수한 자회사는 매일 수익을 내고 물류 단계와 브랜드 평판이 높을수록 수익이 늘어."
+    : "기업 인수는 본사를 설립한 뒤 시작할 수 있어.";
+  return `
+    <div class="hq-summary">
+      <div><small>자회사</small><strong>${acquisition.subsidiaries.length}곳</strong></div>
+      <div><small>누적 인수 금액</small><strong>${money(acquisition.totalInvested)}</strong></div>
+      <div><small>누적 자회사 수익</small><strong>${money(acquisition.totalSubsidiaryProfit)}</strong></div>
+    </div>
+    <p class="hint">${note}</p>
+    <div class="franchise-list">${targets}</div>
   `;
 }
 
@@ -801,6 +857,10 @@ function render(): void {
     ? `가맹점 ${state.franchise.franchisees.length}곳`
     : "미설립";
   $("#franchisePanel").innerHTML = renderFranchisePanel();
+  $("#acquisitionBadge").textContent = state.acquisition.subsidiaries.length
+    ? `자회사 ${state.acquisition.subsidiaries.length}곳`
+    : "자회사 없음";
+  $("#acquisitionPanel").innerHTML = renderAcquisitionPanel();
   $("#financeBadge").textContent = state.finance.loan
     ? `대출 ${money(state.finance.loan.principal)}`
     : "대출 없음";
@@ -1153,6 +1213,25 @@ $("#financePanel").addEventListener("change", (event) => {
   const result = setAutoRepay(state, target.checked);
   state = result.state;
   if (!result.updated) showMessage(result.reason ?? "자동 상환 설정을 바꿀 수 없어.");
+  render();
+});
+
+$("#acquisitionPanel").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-acquire-company]");
+  if (!button) return;
+  const companyId = button.dataset.acquireCompany;
+  if (!companyId) return;
+  const result = acquireCompany(state, companyId);
+  state = result.state;
+  if (!result.acquired) {
+    showMessage(result.reason ?? "기업을 인수할 수 없어.");
+  } else {
+    showMessage(
+      `${result.subsidiary?.name ?? "기업"} 인수 완료 · ${money(result.subsidiary?.purchasePrice ?? 0)}`,
+    );
+  }
   render();
 });
 

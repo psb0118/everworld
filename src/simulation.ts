@@ -105,6 +105,7 @@ export interface AccountingSummary {
   laborCost: number;
   rent: number;
   utilities: number;
+  subsidiaryIncome: number;
   operatingProfit: number;
   interestExpense: number;
   tax: number;
@@ -291,6 +292,8 @@ export interface DailyReport {
   branchResults: BranchResult[];
   royaltyIncome: number;
   franchiseResults: FranchiseResult[];
+  subsidiaryIncome: number;
+  subsidiaryResults: SubsidiaryResult[];
 }
 
 export interface BusinessState {
@@ -310,6 +313,7 @@ export interface BusinessState {
   headquarters: HeadquartersState;
   franchise: FranchiseState;
   finance: FinanceState;
+  acquisition: AcquisitionState;
   manager: Manager | null;
   autoManage: boolean;
   competitorPrice: number;
@@ -429,6 +433,41 @@ export interface FinanceState {
   totalRepaid: number;
   totalInterestPaid: number;
   totalTaxPaid: number;
+}
+
+export interface AcquisitionTargetDefinition {
+  id: string;
+  name: string;
+  businessType: BusinessTypeId;
+  description: string;
+  askingPrice: number;
+  baseDailyRevenue: number;
+  baseDailyProfit: number;
+  requiredReputation: number;
+}
+
+export interface SubsidiaryState {
+  id: string;
+  name: string;
+  businessType: BusinessTypeId;
+  acquiredOn: number;
+  purchasePrice: number;
+  lastProfit: number;
+  totalProfit: number;
+}
+
+export interface AcquisitionState {
+  subsidiaries: SubsidiaryState[];
+  totalInvested: number;
+  totalSubsidiaryProfit: number;
+}
+
+export interface SubsidiaryResult {
+  id: string;
+  name: string;
+  businessType: BusinessTypeId;
+  revenue: number;
+  profit: number;
 }
 
 export const ECONOMY = {
@@ -632,6 +671,64 @@ export const FINANCE_POLICY = {
   dailyInterestRate: 0.003,
   autoRepayReserve: 500,
 } as const;
+
+export const ACQUISITION_POLICY = {
+  synergyPerLogisticsLevel: 0.1,
+  synergyPerReputation: 0.002,
+} as const;
+
+export const ACQUISITION_TARGETS: readonly AcquisitionTargetDefinition[] = [
+  {
+    id: "cafe-chain",
+    name: "모닝빈 카페",
+    businessType: "cafe",
+    description: "대학가에서 인기 있는 카페 체인. 안정적인 음료와 디저트 매출을 낸다.",
+    askingPrice: 6_000,
+    baseDailyRevenue: 620,
+    baseDailyProfit: 150,
+    requiredReputation: 50,
+  },
+  {
+    id: "convenience-chain",
+    name: "올데이 편의점",
+    businessType: "convenience",
+    description: "역세권 중심의 편의점 사업자. 높은 회전율로 매일 꾸준한 수익을 낸다.",
+    askingPrice: 8_500,
+    baseDailyRevenue: 720,
+    baseDailyProfit: 170,
+    requiredReputation: 52,
+  },
+  {
+    id: "mart-chain",
+    name: "한가득 마트",
+    businessType: "mart",
+    description: "주택가 골목을 기반으로 한 동네 마트. 신선 식품과 생활용품을 판매한다.",
+    askingPrice: 11_000,
+    baseDailyRevenue: 860,
+    baseDailyProfit: 230,
+    requiredReputation: 55,
+  },
+  {
+    id: "factory-chain",
+    name: "정밀 공장",
+    businessType: "factory",
+    description: "부품을 생산해 여러 거래처에 납품하는 제조 회사. 납품 이익이 크다.",
+    askingPrice: 15_000,
+    baseDailyRevenue: 780,
+    baseDailyProfit: 250,
+    requiredReputation: 58,
+  },
+  {
+    id: "hotel-chain",
+    name: "루나 호텔",
+    businessType: "hotel",
+    description: "번화가의 중형 호텔. 객실 매출과 서비스 수익이 높다.",
+    askingPrice: 18_000,
+    baseDailyRevenue: 1_150,
+    baseDailyProfit: 340,
+    requiredReputation: 62,
+  },
+];
 
 export const COOKING = {
   baseMinutes: 6,
@@ -1316,6 +1413,7 @@ export function getStaffRoleName(businessType: BusinessTypeId, role: StaffRole):
 export function getAccountingSummary(report: DailyReport): AccountingSummary {
   const round = (value: number): number => Math.round(value * 100) / 100;
   const materialCost = round(report.ingredientCost + report.expiredCost);
+  const subsidiaryIncome = report.subsidiaryIncome ?? 0;
   const operatingProfit = round(
     report.revenue -
       report.ingredientCost -
@@ -1323,7 +1421,8 @@ export function getAccountingSummary(report: DailyReport): AccountingSummary {
       report.wages -
       report.rent -
       report.utilities +
-      (report.royaltyIncome ?? 0),
+      (report.royaltyIncome ?? 0) +
+      subsidiaryIncome,
   );
   return {
     revenue: report.revenue,
@@ -1331,10 +1430,79 @@ export function getAccountingSummary(report: DailyReport): AccountingSummary {
     laborCost: report.wages,
     rent: report.rent,
     utilities: report.utilities,
+    subsidiaryIncome,
     operatingProfit,
     interestExpense: report.interestExpense,
     tax: report.tax,
     netProfit: report.netProfit,
+  };
+}
+
+export function getAcquisitionTarget(id: string): AcquisitionTargetDefinition {
+  const target = ACQUISITION_TARGETS.find((item) => item.id === id);
+  if (!target) throw new Error(`알 수 없는 인수 대상: ${id}`);
+  return target;
+}
+
+export function getSubsidiaryForecast(
+  state: BusinessState,
+  target: AcquisitionTargetDefinition,
+): { revenue: number; profit: number } {
+  const logisticsBonus = getLogisticsLevel(state).level * ACQUISITION_POLICY.synergyPerLogisticsLevel;
+  const brandBonus =
+    Math.max(0, state.reputation - target.requiredReputation) * ACQUISITION_POLICY.synergyPerReputation;
+  const multiplier = 1 + logisticsBonus + brandBonus;
+  return {
+    revenue: Math.round(target.baseDailyRevenue * multiplier),
+    profit: Math.round(target.baseDailyProfit * multiplier),
+  };
+}
+
+export function acquireCompany(
+  state: BusinessState,
+  targetId: string,
+): { state: BusinessState; acquired: boolean; subsidiary?: SubsidiaryState; reason?: string } {
+  if (!state.headquarters.established) {
+    return { state, acquired: false, reason: "본사를 먼저 설립해 주세요." };
+  }
+  const target = ACQUISITION_TARGETS.find((item) => item.id === targetId);
+  if (!target) {
+    return { state, acquired: false, reason: "인수 대상 기업을 찾을 수 없습니다." };
+  }
+  if (state.acquisition.subsidiaries.some((item) => item.id === target.id)) {
+    return { state, acquired: false, reason: "이미 인수한 기업입니다." };
+  }
+  if (state.reputation < target.requiredReputation) {
+    return {
+      state,
+      acquired: false,
+      reason: `브랜드 평판 ${target.requiredReputation} 이상이 필요합니다.`,
+    };
+  }
+  if (state.cash < target.askingPrice) {
+    return { state, acquired: false, reason: "인수 자금이 부족합니다." };
+  }
+  const subsidiary: SubsidiaryState = {
+    id: target.id,
+    name: target.name,
+    businessType: target.businessType,
+    acquiredOn: state.day,
+    purchasePrice: target.askingPrice,
+    lastProfit: 0,
+    totalProfit: 0,
+  };
+  return {
+    state: {
+      ...state,
+      cash: state.cash - target.askingPrice,
+      acquisition: {
+        ...state.acquisition,
+        subsidiaries: [...state.acquisition.subsidiaries, subsidiary],
+        totalInvested: state.acquisition.totalInvested + target.askingPrice,
+      },
+    },
+    acquired: true,
+    subsidiary,
   };
 }
 
@@ -1476,6 +1644,11 @@ export function createInitialState(businessType: BusinessTypeId = "restaurant"):
       totalRepaid: 0,
       totalInterestPaid: 0,
       totalTaxPaid: 0,
+    },
+    acquisition: {
+      subsidiaries: [],
+      totalInvested: 0,
+      totalSubsidiaryProfit: 0,
     },
     manager: null,
     autoManage: false,
@@ -2781,16 +2954,44 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
       totalRoyalties: Math.round((franchise.totalRoyalties + royaltyIncome) * 100) / 100,
     };
   }
+  const subsidiaryResults: SubsidiaryResult[] = [];
+  let subsidiaryIncome = 0;
+  const nextSubsidiaries = state.acquisition.subsidiaries.map((subsidiary) => {
+    const target = ACQUISITION_TARGETS.find((item) => item.id === subsidiary.id);
+    if (!target) return subsidiary;
+    const forecast = getSubsidiaryForecast(workingState, target);
+    subsidiaryIncome += forecast.profit;
+    subsidiaryResults.push({
+      id: target.id,
+      name: target.name,
+      businessType: target.businessType,
+      revenue: forecast.revenue,
+      profit: forecast.profit,
+    });
+    return {
+      ...subsidiary,
+      lastProfit: forecast.profit,
+      totalProfit: Math.round((subsidiary.totalProfit + forecast.profit) * 100) / 100,
+    };
+  });
+  subsidiaryIncome = Math.round(subsidiaryIncome * 100) / 100;
+  const acquisition: AcquisitionState = {
+    ...state.acquisition,
+    subsidiaries: nextSubsidiaries,
+    totalSubsidiaryProfit: Math.round((state.acquisition.totalSubsidiaryProfit + subsidiaryIncome) * 100) / 100,
+  };
   // 식재료 구매 시 현금은 이미 차감된다. 따라서 손익에는 사용·폐기 원가를 반영하되,
   // 현금 흐름에서는 같은 재료비를 다시 차감하지 않는다.
-  const operatingProfit = revenue - ingredientCost - expiredCost - wages - rent - utilities + royaltyIncome;
+  const operatingProfit =
+    revenue - ingredientCost - expiredCost - wages - rent - utilities + royaltyIncome + subsidiaryIncome;
   const interestExpense = state.finance.loan
     ? Math.round(state.finance.loan.principal * state.finance.loan.dailyInterestRate * 100) / 100
     : 0;
   const taxableProfit = operatingProfit - interestExpense;
   const tax = Math.max(0, taxableProfit * ECONOMY.taxRate);
   const netProfit = operatingProfit - interestExpense - tax;
-  const operatingCashFlow = revenue - wages - rent - utilities - tax + royaltyIncome - interestExpense;
+  const operatingCashFlow =
+    revenue - wages - rent - utilities - tax + royaltyIncome - interestExpense + subsidiaryIncome;
   let finance: FinanceState = {
     ...state.finance,
     totalTaxPaid: Math.round((state.finance.totalTaxPaid + tax) * 100) / 100,
@@ -2922,6 +3123,8 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     branchResults: [],
     royaltyIncome,
     franchiseResults,
+    subsidiaryIncome,
+    subsidiaryResults,
   };
 
   return {
@@ -2943,6 +3146,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     employees,
     franchise,
     finance,
+    acquisition,
     history: [report, ...state.history].slice(0, 14),
   };
 }
