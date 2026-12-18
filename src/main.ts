@@ -31,10 +31,14 @@ import {
   getFranchiseDailyRevenue,
   getEffectiveMenuPrice,
   getIndustryModule,
+  getInflationPriceMultiplier,
   getIngredientCapacity,
+  getInterestRateMultiplier,
   getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
+  getLaborCostMultiplier,
+  getLoanDailyInterestRate,
   getLogisticsLevel,
   getMacroDemandMultiplier,
   getMenuCost,
@@ -210,7 +214,7 @@ app.innerHTML = `
         <p class="hint">자동 발주를 켜면 매일 영업 시작 전에 재고와 예정 물량의 합이 발주점 이하일 때 공급업체에 미리 결제하고 주문해.</p>
         <div class="section-heading supplier-heading"><div><p class="eyebrow">SUPPLY CHAIN</p><h2>공급업체 주문</h2></div></div>
         <div id="supplierList" class="supplier-list"></div>
-        <p class="hint supplier-hint">단가는 매일 바뀌고, 신뢰도가 낮을수록 납품이 1~2일 늦어질 수 있어. 늦어지면 신뢰도가 더 내려가.</p>
+        <p class="hint supplier-hint">단가는 매일 바뀌고, 물가 상승률이 높을수록 공급 단가가 올라. 신뢰도가 낮을수록 납품이 1~2일 늦어질 수 있어. 늦어지면 신뢰도가 더 내려가.</p>
         <div id="supplierOrderList" class="supplier-order-list"></div>
         <div class="control-block">
           <div class="control-label"><span>매장 위생</span><strong id="hygieneControlValue">-</strong></div>
@@ -277,6 +281,11 @@ function money(value: number): string {
 
 function formatSignedMoney(value: number): string {
   return `${value >= 0 ? "+" : ""}${money(value)}`;
+}
+
+function signedPercent(multiplier: number): string {
+  const change = Math.round((multiplier - 1) * 1000) / 10;
+  return `${change > 0 ? "+" : ""}${change.toFixed(1)}%`;
 }
 
 function escapeHtml(value: string): string {
@@ -494,11 +503,13 @@ function renderFinancePanel(): string {
   const loan = finance.loan;
   const limit = getCreditLimit(state);
   const latest = state.history[0];
-  const dailyInterest = loan ? Math.round(loan.principal * loan.dailyInterestRate * 100) / 100 : 0;
+  const effectiveRate = getLoanDailyInterestRate(state);
+  const dailyInterest = loan ? Math.round(loan.principal * effectiveRate * 100) / 100 : 0;
   const loanControls = loan
     ? `
       <div class="finance-loan">
         <div class="branch-top"><strong>대출 잔액 ${money(loan.principal)}</strong><span>${loan.borrowedOn}일차 대출 · 하루 이자 ${money(dailyInterest)}</span></div>
+        <small>기준 금리 ${state.macro.interestRate.toFixed(2)}% 반영 · 하루 이자율 ${(effectiveRate * 100).toFixed(3)}%</small>
         <label class="toggle-row"><input type="checkbox" data-toggle-auto-repay ${finance.autoRepay ? "checked" : ""}><span><b>매일 자동 상환</b><small>하루 영업이 끝나면 현금 ${money(FINANCE_POLICY.autoRepayReserve)}을 남기고 남는 현금으로 대출을 갚아.</small></span></label>
         <div class="finance-open-row">
           <input id="repayAmount" type="number" min="500000" step="100000" value="500000" aria-label="상환 금액(원)">
@@ -513,7 +524,7 @@ function renderFinancePanel(): string {
           <input id="loanAmount" type="number" min="${FINANCE_POLICY.minLoan * 1_000}" max="${limit * 1_000}" step="500000" value="2000000" aria-label="대출 금액(원)">
           <button class="buy-button" data-take-loan>대출 받기</button>
         </div>
-        <small>하루 이자율 ${(FINANCE_POLICY.dailyInterestRate * 100).toFixed(1)}%. 이자는 매일 비용으로 빠지고 세금 계산에서 차감돼.</small>
+        <small>하루 이자율 ${(effectiveRate * 100).toFixed(3)}% (기준 금리 ${state.macro.interestRate.toFixed(2)}% 반영). 이자는 매일 비용으로 빠지고 세금 계산에서 차감돼.</small>
       </div>
     `;
   const module = getIndustryModule(state.businessType);
@@ -633,8 +644,8 @@ function renderRegionPanel(): string {
     `;
   }).join("");
   const note = state.headquarters.established
-    ? "진출한 지역·국가 시장은 매일 수익을 내고 GDP 성장률·소비자 심리·물류 단계에 따라 실적이 달라져."
-    : "지역·국가 시장 진출은 본사를 설립한 뒤 시작할 수 있어.";
+    ? "물가는 공급 단가, 기준 금리는 대출 이자, 실업률은 인건비에 반영돼. 진출한 지역·국가 시장은 매일 수익을 내고 GDP 성장률·소비자 심리·물류 단계에 따라 실적이 달라져."
+    : "지역·국가 시장 진출은 본사를 설립한 뒤 시작할 수 있어. 물가는 공급 단가, 기준 금리는 대출 이자, 실업률은 인건비에 반영돼.";
   return `
     <div class="hq-summary">
       <div><small>경기 국면</small><strong>${phaseLabels[macro.phase]}</strong></div>
@@ -646,6 +657,9 @@ function renderRegionPanel(): string {
       <div><small>기준 금리</small><strong>${macro.interestRate.toFixed(2)}%</strong></div>
       <div><small>실업률</small><strong>${macro.unemploymentRate.toFixed(1)}%</strong></div>
       <div><small>내수 수요 보정</small><strong>${(demandMultiplier * 100).toFixed(1)}%</strong></div>
+      <div><small>공급 단가 영향</small><strong>${signedPercent(getInflationPriceMultiplier(macro))}</strong></div>
+      <div><small>대출 이자 영향</small><strong>${signedPercent(getInterestRateMultiplier(macro))}</strong></div>
+      <div><small>인건비 영향</small><strong>${signedPercent(getLaborCostMultiplier(macro))}</strong></div>
     </div>
     <div class="hq-summary">
       <div><small>진출 시장</small><strong>${enteredCount} / ${MARKET_REGIONS.length}개</strong></div>
@@ -944,14 +958,13 @@ function render(): void {
   $("#regionPanel").innerHTML = renderRegionPanel();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
-  const totalWages = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
-  $("#staffValue").textContent = `${state.employees.length}명 · 인건비 ${money(totalWages)}`;
-  $("#staffList").innerHTML = renderStaff();
   const staffSummary = getStaffSummary(state);
+  $("#staffValue").textContent = `${state.employees.length}명 · 인건비 ${money(staffSummary.totalDailyWage)}`;
+  $("#staffList").innerHTML = renderStaff();
   const serviceRole = getStaffRoleName(state.businessType, "service");
   const kitchenRole = getStaffRoleName(state.businessType, "kitchen");
   $("#staffSummary").textContent = `총 ${staffSummary.headcount}명 · 하루 인건비 ${money(staffSummary.totalDailyWage)} · 평균 숙련도 ${staffSummary.averageSkill.toFixed(1)} · 평균 만족도 ${staffSummary.averageSatisfaction.toFixed(1)} (${serviceRole} ${staffSummary.serviceCount}명 · ${kitchenRole} ${staffSummary.kitchenCount}명)`;
-  $("#staffHint").textContent = `${serviceRole} 직원은 ${module.customerLabel} 응대와 현장 운영을, ${kitchenRole} 직원은 ${module.prepLabel} 처리량을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해.`;
+  $("#staffHint").textContent = `${serviceRole} 직원은 ${module.customerLabel} 응대와 현장 운영을, ${kitchenRole} 직원은 ${module.prepLabel} 처리량을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해. 실업률이 낮을수록 실제 인건비가 조금 더 들어.`;
   $<HTMLButtonElement>("#hireService").textContent = `${serviceRole} 직원 채용 · ${money(getStaffRole("service").hiringCost)}`;
   $<HTMLButtonElement>("#hireKitchen").textContent = `${kitchenRole} 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}`;
   const staffFull = state.employees.length >= STAFF_POLICY.maxStaff;

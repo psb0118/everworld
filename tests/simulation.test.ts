@@ -8,6 +8,7 @@ import {
   calculateCookMinutes,
   calculateMacroEconomy,
   calculateReviewRating,
+  calculateSupplierPriceMultiplier,
   canPrepareMenu,
   changeStaff,
   cleanStore,
@@ -35,10 +36,14 @@ import {
   getEffectiveMenuPrice,
   getFranchiseDailyRevenue,
   getIndustryModule,
+  getInflationPriceMultiplier,
   getIngredientCapacity,
+  getInterestRateMultiplier,
   getInteriorUpgrade,
   getKitchenCapacity,
   getKitchenEquipment,
+  getLaborCostMultiplier,
+  getLoanDailyInterestRate,
   getLogisticsLevel,
   getMacroDemandMultiplier,
   getMenuCost,
@@ -67,6 +72,7 @@ import {
   isMenuDiscounted,
   KITCHEN_EQUIPMENT,
   LOGISTICS_LEVELS,
+  MACRO_POLICY,
   MANAGER_POLICY,
   MARKET_POLICY,
   MARKET_REGIONS,
@@ -2413,5 +2419,110 @@ describe("macro economy and regional markets", () => {
     expect(next.marketExpansion.totalRegionalProfit).toBeCloseTo(report.regionalIncome, 5);
     expect(report.tax).toBeGreaterThan(0);
     expect(MARKET_POLICY.logisticsBonusPerLevel).toBeGreaterThan(0);
+  });
+});
+
+describe("macroeconomic effects on costs and interest", () => {
+  it("keeps baseline multipliers neutral and applies inflation to supplier quotes", () => {
+    const initial = createInitialState();
+    expect(getInflationPriceMultiplier(initial.macro)).toBe(1);
+    expect(getInterestRateMultiplier(initial.macro)).toBe(1);
+    expect(getLaborCostMultiplier(initial.macro)).toBe(1);
+    expect(getLoanDailyInterestRate(initial)).toBe(FINANCE_POLICY.dailyInterestRate);
+    const lowInflation = { ...initial.macro, inflationRate: 0.5 };
+    const highInflation = { ...initial.macro, inflationRate: 5 };
+    const baselineQuote = calculateSupplierPriceMultiplier(0, 2, { ...initial.macro, inflationRate: 2 });
+    const lowQuote = calculateSupplierPriceMultiplier(0, 2, lowInflation);
+    const highQuote = calculateSupplierPriceMultiplier(0, 2, highInflation);
+    expect(highQuote).toBeGreaterThan(baselineQuote);
+    expect(baselineQuote).toBeGreaterThan(lowQuote);
+    expect(highQuote).toBeLessThanOrEqual(1.26);
+    expect(getInflationPriceMultiplier(highInflation)).toBeGreaterThan(1);
+    expect(getInflationPriceMultiplier(lowInflation)).toBeLessThan(1);
+    const next = runBusinessDay({ ...initial, menus: [] });
+    const dayTwoMacro = calculateMacroEconomy(2);
+    expect(dayTwoMacro.inflationRate).not.toBe(initial.macro.inflationRate);
+    expect(next.macro.inflationRate).toBe(dayTwoMacro.inflationRate);
+    next.suppliers.forEach((supplier, index) => {
+      const definition = SUPPLIERS.find((item) => item.id === supplier.supplierId);
+      if (!definition) throw new Error("supplier definition expected");
+      expect(supplier.priceMultiplier).toBe(calculateSupplierPriceMultiplier(index, 2, dayTwoMacro));
+      expect(supplier.unitPrice).toBeCloseTo(
+        Math.round(definition.unitPrice * supplier.priceMultiplier * 100) / 100,
+        5,
+      );
+    });
+    expect(MACRO_POLICY.inflationPriceSensitivity).toBeGreaterThan(0);
+  });
+
+  it("adjusts daily interest and newly issued loan rates with the policy rate", () => {
+    const initial = createInitialState();
+    const loaned = takeLoan(initial, 2000);
+    expect(loaned.taken).toBe(true);
+    expect(loaned.state.finance.loan?.dailyInterestRate).toBe(FINANCE_POLICY.dailyInterestRate);
+    const baseReport = runBusinessDay(loaned.state).history[0];
+    if (!baseReport) throw new Error("base report expected");
+    expect(baseReport.interestExpense).toBe(6);
+    const highPolicy = { ...initial, macro: { ...initial.macro, interestRate: 5 } };
+    const lowPolicy = { ...initial, macro: { ...initial.macro, interestRate: 1 } };
+    expect(getInterestRateMultiplier(highPolicy.macro)).toBeGreaterThan(1);
+    expect(getInterestRateMultiplier(lowPolicy.macro)).toBeLessThan(1);
+    const highLoaned = takeLoan(highPolicy, 2000);
+    const lowLoaned = takeLoan(lowPolicy, 2000);
+    expect(highLoaned.taken && lowLoaned.taken).toBe(true);
+    if (!highLoaned.state.finance.loan || !lowLoaned.state.finance.loan) {
+      throw new Error("expected loans");
+    }
+    expect(highLoaned.state.finance.loan.dailyInterestRate).toBe(getLoanDailyInterestRate(highPolicy));
+    expect(highLoaned.state.finance.loan.dailyInterestRate).toBeGreaterThan(FINANCE_POLICY.dailyInterestRate);
+    expect(lowLoaned.state.finance.loan.dailyInterestRate).toBeLessThan(FINANCE_POLICY.dailyInterestRate);
+    const highReport = runBusinessDay(highLoaned.state).history[0];
+    const lowReport = runBusinessDay(lowLoaned.state).history[0];
+    if (!highReport || !lowReport) throw new Error("loan reports expected");
+    expect(highReport.interestExpense).toBe(
+      Math.round(2000 * getLoanDailyInterestRate(highPolicy) * 100) / 100,
+    );
+    expect(lowReport.interestExpense).toBe(
+      Math.round(2000 * getLoanDailyInterestRate(lowPolicy) * 100) / 100,
+    );
+    expect(highReport.interestExpense).toBeGreaterThan(baseReport.interestExpense);
+    expect(lowReport.interestExpense).toBeLessThan(baseReport.interestExpense);
+    expect(highReport.netProfit).toBeLessThan(baseReport.netProfit);
+    expect(lowReport.netProfit).toBeGreaterThan(baseReport.netProfit);
+    expect(highReport.cashAfter).toBeCloseTo(highLoaned.state.cash + highReport.netCashFlow, 5);
+  });
+
+  it("adjusts payroll and staff summary with the unemployment rate", () => {
+    const initial = createInitialState();
+    const baseReport = runBusinessDay({ ...initial, menus: [] }).history[0];
+    if (!baseReport) throw new Error("base report expected");
+    expect(baseReport.wages).toBe(ECONOMY.startingStaff * getStaffRole("service").baseWage);
+    const tight = { ...initial, macro: { ...initial.macro, unemploymentRate: 2.5 } };
+    const slack = { ...initial, macro: { ...initial.macro, unemploymentRate: 7 } };
+    expect(getLaborCostMultiplier(tight.macro)).toBeGreaterThan(1);
+    expect(getLaborCostMultiplier(slack.macro)).toBeLessThan(1);
+    expect(getStaffSummary(tight).totalDailyWage).toBeGreaterThan(getStaffSummary(initial).totalDailyWage);
+    expect(getStaffSummary(slack).totalDailyWage).toBeLessThan(getStaffSummary(initial).totalDailyWage);
+    const tightReport = runBusinessDay({ ...tight, menus: [] }).history[0];
+    const slackReport = runBusinessDay({ ...slack, menus: [] }).history[0];
+    if (!tightReport || !slackReport) throw new Error("wage reports expected");
+    expect(tightReport.wages).toBe(
+      Math.round(230 * getLaborCostMultiplier(tight.macro) * 100) / 100,
+    );
+    expect(slackReport.wages).toBe(
+      Math.round(230 * getLaborCostMultiplier(slack.macro) * 100) / 100,
+    );
+    expect(tightReport.wages).toBeGreaterThan(baseReport.wages);
+    expect(slackReport.wages).toBeLessThan(baseReport.wages);
+    expect(tightReport.netProfit).toBeLessThan(baseReport.netProfit);
+    expect(slackReport.netProfit).toBeGreaterThan(baseReport.netProfit);
+    const managed = hireManager(tight).state;
+    const managedReport = runBusinessDay({ ...managed, menus: [] }).history[0];
+    if (!managedReport) throw new Error("manager report expected");
+    expect(managedReport.wages).toBe(
+      Math.round(
+        (230 + MANAGER_POLICY.dailyWage) * getLaborCostMultiplier(tight.macro) * 100,
+      ) / 100,
+    );
   });
 });

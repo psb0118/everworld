@@ -792,6 +792,15 @@ export const MARKET_POLICY = {
   logisticsBonusPerLevel: 0.07,
 } as const;
 
+export const MACRO_POLICY = {
+  baselineInflation: 2,
+  baselineInterestRate: 2.5,
+  baselineUnemploymentRate: 4,
+  inflationPriceSensitivity: 0.03,
+  interestSensitivity: 0.08,
+  laborCostSensitivity: 0.025,
+} as const;
+
 export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
   {
     id: "central",
@@ -1501,12 +1510,17 @@ function pseudoRandom(seed: number): number {
   return value - Math.floor(value);
 }
 
-function calculatePriceMultiplier(supplierIndex: number, day: number): number {
+export function calculateSupplierPriceMultiplier(
+  supplierIndex: number,
+  day: number,
+  macro: MacroEconomyState = calculateMacroEconomy(day),
+): number {
   const wave =
     Math.sin(day * 0.55 + supplierIndex * 1.7) * 0.11 +
     Math.sin(day * 1.37 + supplierIndex * 2.3) * 0.05 +
     Math.cos(day * 0.21 + supplierIndex) * 0.04;
-  return Math.round(clamp(1 + wave, 0.82, 1.26) * 100) / 100;
+  const inflationMultiplier = getInflationPriceMultiplier(macro);
+  return Math.round(clamp((1 + wave) * inflationMultiplier, 0.82, 1.26) * 100) / 100;
 }
 
 function calculateDelayDays(reliability: number, supplierIndex: number, day: number): number {
@@ -1618,6 +1632,37 @@ export function getMacroDemandMultiplier(macro: MacroEconomyState): number {
   const multiplier =
     1 + ((macro.consumerConfidence - 100) / 100) * 0.6 + ((macro.gdpGrowth - 2.2) / 100) * 0.25;
   return Math.round(clamp(multiplier, 0.88, 1.12) * 1000) / 1000;
+}
+
+export function getInflationPriceMultiplier(macro: MacroEconomyState): number {
+  const multiplier =
+    1 + (macro.inflationRate - MACRO_POLICY.baselineInflation) * MACRO_POLICY.inflationPriceSensitivity;
+  return Math.round(clamp(multiplier, 0.9, 1.15) * 1000) / 1000;
+}
+
+export function getInterestRateMultiplier(macro: MacroEconomyState): number {
+  const multiplier =
+    1 + (macro.interestRate - MACRO_POLICY.baselineInterestRate) * MACRO_POLICY.interestSensitivity;
+  return Math.round(clamp(multiplier, 0.75, 1.5) * 1000) / 1000;
+}
+
+export function getLaborCostMultiplier(macro: MacroEconomyState): number {
+  const multiplier =
+    1 +
+    (MACRO_POLICY.baselineUnemploymentRate - macro.unemploymentRate) *
+      MACRO_POLICY.laborCostSensitivity;
+  return Math.round(clamp(multiplier, 0.9, 1.12) * 1000) / 1000;
+}
+
+function getDailyInterestRateForMacro(macro: MacroEconomyState): number {
+  return (
+    Math.round(FINANCE_POLICY.dailyInterestRate * getInterestRateMultiplier(macro) * 1_000_000) /
+    1_000_000
+  );
+}
+
+export function getLoanDailyInterestRate(state: Pick<BusinessState, "macro">): number {
+  return getDailyInterestRateForMacro(state.macro);
 }
 
 export function getRegionMarketForecast(
@@ -1733,7 +1778,9 @@ export function acquireCompany(
 
 export function getStaffSummary(state: BusinessState): StaffSummary {
   const headcount = state.employees.length;
-  const totalDailyWage = Math.round(state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0) * 100) / 100;
+  const baseDailyWage = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
+  const totalDailyWage =
+    Math.round(baseDailyWage * getLaborCostMultiplier(state.macro) * 100) / 100;
   const average = (values: number[]): number =>
     values.length > 0
       ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10
@@ -2625,7 +2672,7 @@ export function takeLoan(
       cash: state.cash + principal,
       finance: {
         ...state.finance,
-        loan: { principal, dailyInterestRate: FINANCE_POLICY.dailyInterestRate, borrowedOn: state.day },
+        loan: { principal, dailyInterestRate: getLoanDailyInterestRate(state), borrowedOn: state.day },
         totalBorrowed: Math.round((state.finance.totalBorrowed + principal) * 100) / 100,
       },
     },
@@ -3134,9 +3181,10 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     });
   }
 
-  const wages =
+  const baseWages =
     state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0) +
     (state.manager ? state.manager.dailyWage : 0);
+  const wages = Math.round(baseWages * getLaborCostMultiplier(state.macro) * 100) / 100;
   const managerActions: string[] = [];
   if (autoCleaned) managerActions.push("매장 자동 청소");
   if (autoActive && discountAmount > 0) managerActions.push("임박 재료 할인");
@@ -3264,7 +3312,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     subsidiaryIncome +
     regionalIncome;
   const interestExpense = state.finance.loan
-    ? Math.round(state.finance.loan.principal * state.finance.loan.dailyInterestRate * 100) / 100
+    ? Math.round(state.finance.loan.principal * getDailyInterestRateForMacro(state.macro) * 100) / 100
     : 0;
   const taxableProfit = operatingProfit - interestExpense;
   const tax = Math.max(0, taxableProfit * ECONOMY.taxRate);
@@ -3284,6 +3332,15 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     totalTaxPaid: Math.round((state.finance.totalTaxPaid + tax) * 100) / 100,
     totalInterestPaid: Math.round((state.finance.totalInterestPaid + interestExpense) * 100) / 100,
   };
+  if (finance.loan) {
+    finance = {
+      ...finance,
+      loan: {
+        ...finance.loan,
+        dailyInterestRate: getDailyInterestRateForMacro(calculateMacroEconomy(state.day + 1)),
+      },
+    };
+  }
   let cashAfter = workingState.cash + operatingCashFlow;
   let loanRepayment = 0;
   if (finance.loan && finance.loan.principal > 0 && finance.autoRepay) {
@@ -3345,7 +3402,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     reliabilityBySupplier.set(supplier.id, clamp(Math.round((current + change) * 10) / 10, 40, 99));
   }
   const suppliers: SupplierState[] = SUPPLIERS.map((supplier, index) => {
-    const priceMultiplier = calculatePriceMultiplier(index, day);
+    const priceMultiplier = calculateSupplierPriceMultiplier(index, day, macro);
     return {
       supplierId: supplier.id,
       unitPrice: Math.round(supplier.unitPrice * priceMultiplier * 100) / 100,
