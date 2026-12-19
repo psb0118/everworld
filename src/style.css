@@ -98,7 +98,15 @@
   --text-on-hover: #fff7e4;
   --text-scene-badge: #fff7e6;
   --text-scene-heading: #fffcf4;
+  --shadow-sm: 0 1px 0 var(--ink);
+  --shadow-md: 0 2px 0 var(--ink);
+  --shadow-lg: 0 3px 0 var(--ink);
+  --shadow-xl: 0 4px 0 var(--ink);
+  --shadow-2xl: 0 5px 0 var(--ink);
+  --shadow-3xl: 0 6px 0 var(--ink);
+  --shadow-soft: 0 2px 0 var(--shadow-elevated);
 }
+
 
 
 * {
@@ -135,19 +143,19 @@ button {
   border-radius: 8px;
   padding: 7px 12px;
   background: var(--surface);
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--shadow-md);
   transition: transform 0.07s ease, box-shadow 0.07s ease, background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 button:hover:not(:disabled) {
   background: var(--text-on-hover);
   transform: translateY(-1px);
-  box-shadow: 0 3px 0 var(--ink);
+  box-shadow: var(--shadow-lg);
 }
 
 button:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: 0 1px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
 }
 
 button:disabled {
@@ -1012,7 +1020,7 @@ input[type="checkbox"]:disabled {
   border: 1.5px solid var(--ink);
   border-radius: 6px;
   background: var(--yellow);
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--shadow-md);
   color: var(--ink);
   font-size: 11px;
   font-weight: 700;
@@ -1653,7 +1661,7 @@ input[type="checkbox"]:disabled {
   padding: 4px 10px;
   white-space: nowrap;
   background: var(--yellow);
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--shadow-md);
 }
 
 .recovery-link:hover {
@@ -2225,7 +2233,7 @@ input[type="checkbox"]:disabled {
   color: var(--ink);
   border: 1.5px solid var(--ink);
   border-radius: 7px;
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--shadow-md);
 }
 
 .buy-button:hover:not(:disabled) {
@@ -2264,7 +2272,7 @@ input[type="checkbox"]:disabled {
   background: var(--surface-2);
   border: 1px solid var(--line-soft);
   border-radius: 8px;
-  box-shadow: 0 2px 0 var(--shadow-elevated);
+  box-shadow: var(--shadow-soft);
   cursor: pointer;
   transition: transform 0.1s ease, background 0.12s ease, box-shadow 0.1s ease, border-color 0.12s ease;
 }
@@ -2277,7 +2285,7 @@ input[type="checkbox"]:disabled {
 .store-tab.active {
   background: var(--yellow);
   border-color: var(--ink);
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--shadow-md);
 }
 
 .store-tab:disabled {
@@ -2394,7 +2402,7 @@ input[type="checkbox"]:disabled {
   background: var(--surface);
   border: 1px solid var(--border-preset);
   border-radius: 7px;
-  box-shadow: 0 2px 0 var(--shadow-elevated);
+  box-shadow: var(--shadow-soft);
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease, transform 0.1s ease, box-shadow 0.1s ease;
 }
@@ -2414,13 +2422,13 @@ input[type="checkbox"]:disabled {
 .preset-button:hover {
   border-color: var(--ink);
   transform: translateY(-1px);
-  box-shadow: 0 3px 0 var(--ink);
+  box-shadow: var(--shadow-lg);
 }
 
 .preset-button.active {
   background: var(--yellow);
   border-color: var(--ink);
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--shadow-md);
 }
 
 .preset-button.active small {
@@ -2940,20 +2948,20 @@ input[type="checkbox"]:disabled {
   font-weight: 400;
   letter-spacing: 0.01em;
   border-radius: 11px;
-  box-shadow: 0 4px 0 var(--ink);
+  box-shadow: var(--shadow-xl);
 }
 
 .primary-button:hover:not(:disabled) {
   background: var(--surface-primary-hover);
   border-color: var(--ink);
   color: var(--ink);
-  box-shadow: 0 5px 0 var(--ink);
+  box-shadow: var(--shadow-2xl);
   transform: translateY(-1px);
 }
 
 .primary-button:active:not(:disabled) {
   transform: translateY(2px);
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--shadow-md);
 }
 
 #openBusiness::before {
@@ -2980,7 +2988,7 @@ input[type="checkbox"]:disabled {
   background: var(--surface);
   border: 2px solid var(--ink);
   border-radius: 14px;
-  box-shadow: 0 4px 0 var(--ink);
+  box-shadow: var(--shadow-xl);
 }
 
 .action-summary {
@@ -3025,7 +3033,7 @@ input[type="checkbox"]:disabled {
   background: var(--coral);
   border: 2px solid var(--ink);
   border-radius: 10px;
-  box-shadow: 0 3px 0 var(--ink);
+  box-shadow: var(--shadow-lg);
   color: var(--ink);
   font-family: var(--font-display);
   font-size: 17px;
@@ -3047,12 +3055,12 @@ input[type="checkbox"]:disabled {
   border-color: var(--ink);
   color: var(--ink);
   transform: translateY(-1px);
-  box-shadow: 0 4px 0 var(--ink);
+  box-shadow: var(--shadow-xl);
 }
 
 .action-run:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: 0 1px 0 var(--ink);
+  box-shadow: var(--shadow-sm);
 }
 
 .action-notice {
@@ -3090,7 +3098,7 @@ input[type="checkbox"]:disabled {
   border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 6px 0 var(--ink);
+  box-shadow: var(--shadow-3xl);
 }
 
 .confirm-dialog::backdrop {
@@ -3230,7 +3238,7 @@ input[type="checkbox"]:disabled {
   background: var(--surface);
   border: 1px solid var(--border-preset);
   border-radius: 9px;
-  box-shadow: 0 2px 0 var(--shadow-elevated);
+  box-shadow: var(--shadow-soft);
   color: var(--ink);
   transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease, box-shadow 0.1s ease;
 }
@@ -3239,7 +3247,7 @@ input[type="checkbox"]:disabled {
   background: var(--text-on-hover);
   border-color: var(--ink);
   transform: translateY(-1px);
-  box-shadow: 0 3px 0 var(--ink);
+  box-shadow: var(--shadow-lg);
 }
 
 .startup-type.selected,
@@ -3248,7 +3256,7 @@ input[type="checkbox"]:disabled {
   border-color: var(--ink);
   outline: 2px solid var(--coral);
   outline-offset: 1px;
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: var(--shadow-md);
   transform: none;
 }
 
