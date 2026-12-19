@@ -137,6 +137,51 @@ describe("save data", () => {
         }),
       ),
     ).toMatchObject({ ok: false, reason: "invalid" });
+
+    expect(
+      parseSave(
+        JSON.stringify({
+          version: SAVE_VERSION,
+          savedAt: "2026-12-19T01:00:00.000Z",
+          state: {
+            ...state,
+            ingredients: state.ingredients.map((item, index) =>
+              index === 0 ? { ...item, quantity: -1 } : item,
+            ),
+          },
+        }),
+      ),
+    ).toMatchObject({ ok: false, reason: "invalid" });
+
+    expect(
+      parseSave(
+        JSON.stringify({
+          version: SAVE_VERSION,
+          savedAt: "2026-12-19T01:00:00.000Z",
+          state: {
+            ...state,
+            ingredientBatches: [{ ...state.ingredientBatches[0], quantity: -1 }],
+          },
+        }),
+      ),
+    ).toMatchObject({ ok: false, reason: "invalid" });
+
+    expect(
+      parseSave(
+        JSON.stringify({
+          version: SAVE_VERSION,
+          savedAt: "2026-12-19T01:00:00.000Z",
+          state: {
+            ...state,
+            menus: state.menus.map((menu, index) =>
+              index === 0
+                ? { ...menu, recipe: [{ ...menu.recipe[0], quantity: -1 }] }
+                : menu,
+            ),
+          },
+        }),
+      ),
+    ).toMatchObject({ ok: false, reason: "invalid" });
   });
 
   it("migrates version 1 saves with cash risk defaults", () => {
