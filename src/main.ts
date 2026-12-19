@@ -125,10 +125,11 @@ const expiryDiscountPercent = Math.round(EXPIRY_POLICY.discountRate * 100);
 app.innerHTML = `
   <div id="startupScreen" class="startup-screen" role="dialog" aria-modal="true" aria-label="업종 선택 창업">
     <div class="startup-card">
-      <div>
-        <p class="eyebrow">CHOOSE YOUR BUSINESS</p>
+      <div class="startup-intro">
+        <p class="eyebrow">새 가게 열기</p>
         <h2>어떤 업종으로 창업할까?</h2>
         <p class="muted">업종마다 시작 자금과 첫 상권, 취급 품목과 원재료가 달라. 원하는 업종을 골라 첫 매장을 열어.</p>
+        <span class="seal startup-seal" aria-hidden="true">창업</span>
       </div>
       <div id="startupTypes" class="startup-types"></div>
       <div id="startupDetail" class="startup-detail"></div>
@@ -140,10 +141,11 @@ app.innerHTML = `
   </div>
   <div id="closureScreen" class="startup-screen closure-screen hidden" role="dialog" aria-modal="true" aria-label="폐업 안내">
     <div class="startup-card closure-card">
-      <div>
-        <p class="eyebrow">BUSINESS CLOSED</p>
+      <div class="startup-intro">
+        <p class="eyebrow">영업 종료</p>
         <h2>사업을 접었습니다</h2>
         <p id="closureReason" class="muted"></p>
+        <span class="seal seal-closed" aria-hidden="true">폐업</span>
       </div>
       <div id="closureSummary" class="hq-summary closure-summary"></div>
       <div>
@@ -157,7 +159,7 @@ app.innerHTML = `
     </div>
   </div>
   <header class="topbar">
-    <a class="brand" href="#" aria-label="EVERWORLD 홈">EVERWORLD <span>BUSINESS</span></a>
+    <a class="brand" href="#" aria-label="EVERWORLD 홈">EVERWORLD <span>사업 경영 시뮬레이션</span></a>
     <div class="top-metrics">
       <div><small>보유 현금</small><strong id="cashValue">-</strong></div>
       <div><small>브랜드 평판</small><strong id="reputationValue">-</strong></div>
@@ -171,24 +173,24 @@ app.innerHTML = `
   <main class="layout">
     <section class="main-column">
       <div class="intro-row">
-        <div><p class="eyebrow">YOUR FIRST BUSINESS</p><h1 id="introTitle">작은 식당에서 시작하기</h1><p class="muted" id="introDescription">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
+        <div><p class="eyebrow">나의 첫 가게</p><h1 id="introTitle">작은 식당에서 시작하기</h1><p class="muted" id="introDescription">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
         <span class="status-pill" id="businessStatus">영업 준비</span>
       </div>
       <section class="scene-card">
-        <div class="scene-heading"><div><p class="eyebrow">STORE VIEW</p><h2 id="sceneTitle">에버월드 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
+        <div class="scene-heading"><div><p class="eyebrow">매장 풍경</p><h2 id="sceneTitle">에버월드 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
         <div id="storeScene" class="store-scene" aria-label="식당 내부 3D 장면"></div>
-        <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>DAY <b id="sceneDay">1</b></span></div>
+        <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>영업일 제 <b id="sceneDay">1</b>일</span></div>
       </section>
       <section class="panel goal-panel">
-        <div class="section-heading"><div><p class="eyebrow">STAGE GOALS</p><h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">목표 수첩</p><h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
         <div id="goalPanelBody"></div>
       </section>
       <section class="panel risk-panel">
-        <div class="section-heading"><div><p class="eyebrow">CASH SAFETY</p><h2>자금 위험과 회복 안내</h2></div><span class="grade-badge risk-badge" id="riskBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">현금 점검</p><h2>자금 위험과 회복 안내</h2></div><span class="grade-badge risk-badge" id="riskBadge">-</span></div>
         <div id="riskPanelBody"></div>
       </section>
       <section class="panel brand-panel">
-        <div class="section-heading"><div><p class="eyebrow">BRAND & GRADE</p><h2>매장 등급과 브랜드 평판</h2></div><span class="grade-badge" id="storeGradeBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">가게 이름값</p><h2>매장 등급과 브랜드 평판</h2></div><span class="grade-badge" id="storeGradeBadge">-</span></div>
         <div class="brand-summary">
           <div><small>브랜드 평판</small><strong id="brandReputation">-</strong></div>
           <div><small>누적 리뷰</small><strong id="brandReviewCount">-</strong></div>
@@ -199,37 +201,37 @@ app.innerHTML = `
         <div id="gradeList" class="grade-list"></div>
       </section>
       <section class="panel branch-panel">
-        <div class="section-heading"><div><p class="eyebrow">SECOND STORE</p><h2>두 번째 매장과 지점별 손익</h2></div><span class="grade-badge" id="branchBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">두 번째 가게</p><h2>두 번째 매장과 지점별 손익</h2></div><span class="grade-badge" id="branchBadge">-</span></div>
         <div id="branchPanel"></div>
       </section>
       <section class="hq-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">HEADQUARTERS</p><h2>본사·물류·공동 구매</h2></div><span class="grade-badge" id="hqBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">본사</p><h2>본사·물류·공동 구매</h2></div><span class="grade-badge" id="hqBadge">-</span></div>
         <div id="hqPanel"></div>
       </section>
       <section class="franchise-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">FRANCHISE</p><h2>프랜차이즈와 가맹점 관리</h2></div><span class="grade-badge" id="franchiseBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">가맹 사업</p><h2>프랜차이즈와 가맹점 관리</h2></div><span class="grade-badge" id="franchiseBadge">-</span></div>
         <div id="franchisePanel"></div>
       </section>
       <section class="acquisition-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">M&amp;A</p><h2>기업 인수와 자회사</h2></div><span class="grade-badge" id="acquisitionBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">기업 인수</p><h2>기업 인수와 자회사</h2></div><span class="grade-badge" id="acquisitionBadge">-</span></div>
         <div id="acquisitionPanel"></div>
       </section>
       <section class="finance-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">FINANCE</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">장부</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
         <div id="financePanel"></div>
       </section>
       <section class="region-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">REGIONAL &amp; NATIONAL MARKET</p><h2>지역·국가 시장과 거시경제</h2></div><span class="grade-badge" id="regionBadge">-</span></div>
+        <div class="section-heading"><div><p class="eyebrow">더 넓은 시장</p><h2>지역·국가 시장과 거시경제</h2></div><span class="grade-badge" id="regionBadge">-</span></div>
         <div id="regionPanel"></div>
       </section>
       <section class="report-card">
-        <div class="section-heading"><div><p class="eyebrow">DAILY REPORT</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
+        <div class="section-heading"><div><p class="eyebrow">영업 일지</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
         <div id="reportList" class="report-list"><p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p></div>
       </section>
     </section>
     <aside class="management-column">
       <section class="panel">
-        <div class="section-heading"><div><p class="eyebrow">OPERATIONS</p><h2 id="menuHeading">메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
+        <div class="section-heading"><div><p class="eyebrow">매일 운영</p><h2 id="menuHeading">메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
         <div id="menuList" class="menu-list"></div>
         <div class="develop-block">
           <div class="control-label"><span id="developLabel">새 메뉴 개발</span><strong>개발비 ${money(MENU_DEVELOPMENT.cost)}</strong></div>
@@ -248,10 +250,10 @@ app.innerHTML = `
           <label class="toggle-row"><input type="checkbox" id="discountExpiring"><span><b>임박 재료 할인</b><small>오늘·내일 만료되는 재료를 쓰는 메뉴를 ${expiryDiscountPercent}% 할인해 팔아. 손님이 늘고 남는 재료를 줄일 수 있어.</small></span></label>
           <label class="toggle-row"><input type="checkbox" id="emergencyMenuAdjust"><span><b>긴급 메뉴 조정</b><small>재료가 모자라거나 품절된 메뉴의 손님을 다른 판매 가능한 메뉴로 돌려.</small></span></label>
         </div>
-        <div class="section-heading ingredient-heading"><div><p class="eyebrow">STOCK</p><h2 id="ingredientHeading">식재료 관리</h2></div></div>
+        <div class="section-heading ingredient-heading"><div><p class="eyebrow">재고</p><h2 id="ingredientHeading">식재료 관리</h2></div></div>
         <div id="ingredientList" class="ingredient-list"></div>
         <p class="hint">자동 발주를 켜면 매일 영업 시작 전에 재고와 예정 물량의 합이 발주점 이하일 때 공급업체에 미리 결제하고 주문해.</p>
-        <div class="section-heading supplier-heading"><div><p class="eyebrow">SUPPLY CHAIN</p><h2>공급업체 주문</h2></div></div>
+        <div class="section-heading supplier-heading"><div><p class="eyebrow">거래처</p><h2>공급업체 주문</h2></div></div>
         <div id="supplierList" class="supplier-list"></div>
         <p class="hint supplier-hint">단가는 매일 바뀌고, 물가 상승률이 높을수록 공급 단가가 올라. 신뢰도가 낮을수록 납품이 1~2일 늦어질 수 있어. 늦어지면 신뢰도가 더 내려가.</p>
         <div id="supplierOrderList" class="supplier-order-list"></div>
@@ -284,7 +286,7 @@ app.innerHTML = `
         <p class="hint bottom-hint">메뉴 가격은 손님 수와 메뉴별 판매 비중에 영향을 줘. 재료가 모자란 메뉴는 판매되지 않아.</p>
       </section>
       <section class="panel market-panel">
-        <div class="section-heading"><div><p class="eyebrow">LOCAL MARKET</p><h2>주변 상권</h2></div></div>
+        <div class="section-heading"><div><p class="eyebrow">동네 시장</p><h2>주변 상권</h2></div></div>
         <div class="market-row"><span id="competitorLabel">경쟁 식당 평균 가격</span><strong id="competitorValue">-</strong></div>
         <div class="market-row"><span>지역 경기 지수</span><strong id="economyValue">-</strong></div>
         <div class="market-row"><span id="demandLabel">오늘 예상 손님</span><strong id="demandValue">-</strong></div>
@@ -292,7 +294,7 @@ app.innerHTML = `
         <div class="market-row"><span>서비스 점수</span><strong id="serviceValue">-</strong></div>
         <div class="market-row"><span>예상 대기 시간</span><strong id="waitValue">-</strong></div>
         <p class="hint">경기와 경쟁 업체 가격은 날짜에 따라 조금씩 변해. 위생·서비스·대기 시간은 리뷰 평점에 반영돼.</p>
-        <div class="section-heading district-heading"><div><p class="eyebrow">DISTRICTS</p><h2>상권 선택</h2></div><span class="live-dot" id="districtName">-</span></div>
+        <div class="section-heading district-heading"><div><p class="eyebrow">상권</p><h2>상권 선택</h2></div><span class="live-dot" id="districtName">-</span></div>
         <p id="districtDescription" class="hint district-desc">-</p>
         <div class="district-stats">
           <div><small>유동 인구</small><strong id="districtTraffic">-</strong></div>
@@ -305,7 +307,7 @@ app.innerHTML = `
       </section>
     </aside>
   </main>
-  <footer class="footer">EVERWORLD · BUSINESS SIMULATION · v0.1.3</footer>
+  <footer class="footer">EVERWORLD · 사업 경영 시뮬레이션 · v0.1.3</footer>
 `;
 
 const $ = <T extends HTMLElement>(selector: string): T => {
@@ -1700,14 +1702,26 @@ $("#openBusiness").addEventListener("click", () => {
   render();
 });
 
+const businessSeals: Record<BusinessTypeId, string> = {
+  restaurant: "식",
+  cafe: "카",
+  convenience: "편",
+  mart: "마",
+  hotel: "호",
+  factory: "공",
+};
+
 function renderStartup(): void {
   const types = $<HTMLDivElement>("#startupTypes");
   types.innerHTML = BUSINESS_TYPES.map((type) => {
     const selected = type.id === selectedBusinessType;
     return `
       <button type="button" class="startup-type${selected ? " selected" : ""}" data-startup-type="${type.id}">
-        <span class="startup-type-top"><strong>${escapeHtml(type.name)}</strong>${type.playable ? '<span class="startup-ready">선택 가능</span>' : '<span class="startup-soon">준비 중</span>'}</span>
-        <small>${escapeHtml(type.tagline)}</small>
+        <span class="startup-seal" aria-hidden="true">${businessSeals[type.id] ?? escapeHtml(type.name.slice(0, 1))}</span>
+        <span class="startup-type-body">
+          <span class="startup-type-top"><strong>${escapeHtml(type.name)}</strong>${type.playable ? '<span class="startup-ready">선택 가능</span>' : '<span class="startup-soon">준비 중</span>'}</span>
+          <small>${escapeHtml(type.tagline)}</small>
+        </span>
       </button>
     `;
   }).join("");
