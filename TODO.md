@@ -163,4 +163,8 @@
 ## 최근 성능 개선
 - [x] 정적인 3D 매장 장면의 매 프레임 렌더링 제거
 - [x] 매장 컨테이너 크기 변경 시 카메라 비율·렌더 크기 갱신 후 재렌더링
-- [ ] 저사양 기기에서 변경 전후 GPU 사용량과 FPS 실제 측정 (절차: `RENDER_PERFORMANCE.md`, 실행: `npm run perf:render -- ...`)
+- [x] 저사양 기기에서 변경 전후 GPU 사용량과 FPS 실제 측정 (절차: `RENDER_PERFORMANCE.md`, 실행: `npm run perf:render -- ...`)
+  - 환경: Chrome 158.0.8127.88, Windows 10 x64, Intel HD Graphics 620(ANGLE/D3D11), 논리 CPU 4, RAM 32GB 보고(Freebuff preview 브라우저), 1280x720/DPR 1, 3회 교차 10초 측정
+  - 변경 전(`e2d3c07`): 화면 FPS 60.0, WebGL 렌더 FPS 60.0, draw 1199.9회/초, GPU WebGL 사용률 31.4%, GPU 프레임 시간 5.23ms
+  - 변경 후(`8586a6f`): 화면 FPS 60.1, WebGL 렌더 FPS 0, draw 0회/초, GPU WebGL 사용률 0%, 크기 변경 시 재렌더링 확인
+  - 참고: OS GPU Engine 3D 카운터는 이 원격 브라우저 환경에서 읽지 못해 WebGL GPU 타이머 기반 `gpuActivePercent`로 기록했습니다.

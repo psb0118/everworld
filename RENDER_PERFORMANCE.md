@@ -87,12 +87,14 @@ npm run perf:render -- --before ../everworld-before/dist --after ../everworld-af
 - **WebGL 렌더 FPS (`renderedFps`)**: WebGL draw 호출이 실제로 발생한 프레임 수입니다. 정적 최적화 후에는 유휴 상태에서 0에 가까워야 합니다.
 - **draw calls / 초 (`drawCallsPerSec`)**: WebGL draw 호출 횟수입니다.
 - **GPU 3D 사용률 (`gpu3dAvgPercent`)**: Windows GPU Engine 3D 엔진 중 가장 바쁜 엔진 사용률 평균 또는 `nvidia-smi` GPU 사용률 평균입니다.
+- **WebGL GPU 사용률 (`gpuActivePercent`)**: `EXT_disjoint_timer_query_webgl2`로 잰 WebGL GPU 실행 시간의 합을 측정 시간으로 나눈 비율입니다. OS GPU 3D 사용률을 자동으로 못 얻을 때 쓰는 보조 지표입니다.
+- **GPU 프레임 시간 (`gpuFrameTimeMs`)**: GPU draw가 발생한 프레임의 평균 WebGL GPU 실행 시간(ms)입니다.
 - **GPU 프로세스 CPU (`gpuProcessCpuPercent`)**: 브라우저 GPU 프로세스가 쓴 CPU 시간입니다. 1코어를 100%로 봅니다. 참고 지표입니다.
 - **프레임 시간**: 평균, p95, 최대 프레임 간격입니다.
 
 ## 5. GPU 사용률을 자동으로 못 얻을 때
 
-스크립트가 `GPU 3D 사용률: 자동 측정값 없음`을 출력하면 운영체제 도구로 같은 10초 구간의 GPU 사용률을 기록합니다.
+스크립트가 `GPU 3D 사용률: OS 자동 측정값 없음`을 출력하면 운영체제 전체 GPU 3D 사용률을 운영체제 도구로 같은 10초 구간에 기록합니다. 이때 스크립트가 WebGL GPU 사용률(`gpuActivePercent`)을 함께 출력하면 보조 지표로 기록할 수 있습니다.
 
 - **Windows:** 작업 관리자 → 성능 → GPU에서 3D 그래프의 평균 사용률을 읽습니다. 측정 중 다른 GPU 앱을 닫습니다.
 - **NVIDIA:** `nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits --loop-ms=500`을 실행합니다.
@@ -111,10 +113,10 @@ npm run perf:render -- --before ../everworld-before/dist --after ../everworld-af
 - 측정일:
 - 화면/배율: 1280x720 / DPR 1
 
-| 버전 | 화면 FPS | WebGL 렌더 FPS | draw calls/초 | GPU 3D 사용률(%) | GPU 프로세스 CPU(%) | p95 프레임(ms) |
-|---|---:|---:|---:|---:|---:|---:|
-| 변경 전 (`e2d3c07`) | | | | | | |
-| 변경 후 (`8586a6f`) | | | | | | |
+| 버전 | 화면 FPS | WebGL 렌더 FPS | draw calls/초 | GPU 3D 사용률(%) | WebGL GPU 사용률(%) | GPU 프레임(ms) | p95 프레임(ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 변경 전 (`e2d3c07`) | | | | | | | |
+| 변경 후 (`8586a6f`) | | | | | | | |
 
 확인할 점:
 

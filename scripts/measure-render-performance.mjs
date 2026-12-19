@@ -30,6 +30,8 @@ const HELP = `사용법:
   drawCallsPerSec       WebGL draw 호출/초
   gpu3dAvgPercent       GPU 3D 사용률 평균 (Windows GPU Engine 또는 nvidia-smi)
   gpuProcessCpuPercent  브라우저 GPU 프로세스 CPU 사용률 (1코어=100%)
+  gpuActivePercent      WebGL GPU 시간 비율 (EXT_disjoint_timer_query_webgl2 지원 시)
+  gpuFrameTimeMs        렌더 프레임당 평균 WebGL GPU 시간 (ms)
 
 예시:
   npm run perf:render -- --before ../everworld-before/dist --after ../everworld-after/dist --out perf-results/low-spec.json`;
@@ -54,8 +56,104 @@ const MIME_TYPES = {
 
 const PROBE_SCRIPT = `(() => {
   if (window.__everworldPerfProbe) return;
-  const probe = { drawCalls: 0 };
+  const probe = {
+    drawCalls: 0,
+    frameSerial: 0,
+    gpuSamples: [],
+    gpuSupported: false,
+    collectGpuResults() {
+      for (const state of states) state.poll();
+    },
+    pendingGpuInRange(startFrame, endFrame) {
+      let count = 0;
+      for (const state of states) {
+        for (const item of state.pending) {
+          if (item.frameId > startFrame && item.frameId <= endFrame) count += 1;
+        }
+      }
+      return count;
+    },
+  };
   window.__everworldPerfProbe = probe;
+  const states = [];
+  const stateByContext = new WeakMap();
+  let activeFrameId = 0;
+
+  function createContextState(gl) {
+    if (typeof WebGL2RenderingContext === "undefined" || !(gl instanceof WebGL2RenderingContext)) {
+      return null;
+    }
+    const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    if (!ext) return null;
+    const beginQuery =
+      typeof ext.beginQuery === "function" ? ext.beginQuery.bind(ext) : gl.beginQuery?.bind(gl);
+    const endQuery =
+      typeof ext.endQuery === "function" ? ext.endQuery.bind(ext) : gl.endQuery?.bind(gl);
+    if (typeof beginQuery !== "function" || typeof endQuery !== "function") return null;
+    const state = {
+      gl,
+      ext,
+      beginQuery,
+      endQuery,
+      activeQuery: null,
+      activeFrameId: 0,
+      pending: [],
+      finishFrame(frameId) {
+        if (this.activeQuery === null || this.activeFrameId !== frameId) return;
+        this.endQuery(this.ext.TIME_ELAPSED_EXT);
+        this.pending.push({ query: this.activeQuery, frameId });
+        this.activeQuery = null;
+        this.activeFrameId = 0;
+      },
+      poll() {
+        if (this.pending.length === 0) return;
+        const disjoint = this.gl.getParameter(this.ext.GPU_DISJOINT_EXT);
+        const remaining = [];
+        for (const item of this.pending) {
+          const available = this.gl.getQueryParameter(
+            item.query,
+            this.gl.QUERY_RESULT_AVAILABLE,
+          );
+          if (!available) {
+            remaining.push(item);
+            continue;
+          }
+          if (!disjoint) {
+            const ms = this.gl.getQueryParameter(item.query, this.gl.QUERY_RESULT) / 1e6;
+            if (Number.isFinite(ms) && ms >= 0) {
+              probe.gpuSamples.push({ frameId: item.frameId, ms });
+              if (probe.gpuSamples.length > 5000) {
+                probe.gpuSamples.splice(0, probe.gpuSamples.length - 5000);
+              }
+            }
+          }
+          this.gl.deleteQuery(item.query);
+        }
+        this.pending = remaining;
+      },
+    };
+    states.push(state);
+    probe.gpuSupported = true;
+    return state;
+  }
+
+  const nativeRaf = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = function (callback) {
+    if (typeof callback !== "function") return nativeRaf(callback);
+    return nativeRaf(function (time) {
+      const frameId = ++probe.frameSerial;
+      const previousFrameId = activeFrameId;
+      activeFrameId = frameId;
+      try {
+        return callback(time);
+      } finally {
+        activeFrameId = previousFrameId;
+        for (const state of states) state.finishFrame(frameId);
+        probe.collectGpuResults();
+      }
+    });
+  };
+
   const methods = ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements"];
   for (const ctor of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
     if (!ctor) continue;
@@ -64,6 +162,19 @@ const PROBE_SCRIPT = `(() => {
       if (typeof original !== "function") continue;
       ctor.prototype[name] = function (...args) {
         probe.drawCalls += 1;
+        let state = stateByContext.get(this);
+        if (state === undefined) {
+          state = createContextState(this);
+          stateByContext.set(this, state);
+        }
+        if (state && activeFrameId > 0 && state.activeQuery === null) {
+          const query = this.createQuery();
+          if (query) {
+            state.beginQuery(state.ext.TIME_ELAPSED_EXT, query);
+            state.activeQuery = query;
+            state.activeFrameId = activeFrameId;
+          }
+        }
         return original.apply(this, args);
       };
     }
@@ -106,6 +217,7 @@ function measureExpression(durationMs) {
     const hiddenAtStart = document.hidden;
     const start = performance.now();
     const startDrawCalls = probe.drawCalls;
+    const startFrameSerial = probe.frameSerial ?? 0;
     let lastTick = start;
     let previousDrawCalls = probe.drawCalls;
     let rafTicks = 0;
@@ -152,6 +264,32 @@ function measureExpression(durationMs) {
         }
       }
     } catch {}
+    const endFrameSerial = probe.frameSerial ?? 0;
+    if (typeof probe.collectGpuResults === "function") {
+      probe.collectGpuResults();
+      const gpuDeadline = performance.now() + 1000;
+      while (
+        typeof probe.pendingGpuInRange === "function" &&
+        probe.pendingGpuInRange(startFrameSerial, endFrameSerial) > 0 &&
+        performance.now() < gpuDeadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        probe.collectGpuResults();
+      }
+      probe.collectGpuResults();
+    }
+    const gpuSamples = Array.isArray(probe.gpuSamples)
+      ? probe.gpuSamples.filter(
+          (item) => item.frameId > startFrameSerial && item.frameId <= endFrameSerial,
+        )
+      : [];
+    const gpuMsTotal = gpuSamples.reduce((sum, item) => sum + item.ms, 0);
+    const gpuTimedFrames = gpuSamples.length;
+    const gpuTimerSupported = probe.gpuSupported === true;
+    const gpuPendingFrames =
+      typeof probe.pendingGpuInRange === "function"
+        ? probe.pendingGpuInRange(startFrameSerial, endFrameSerial)
+        : null;
     return {
       elapsedSec,
       displayFps: elapsedSec > 0 ? rafTicks / elapsedSec : 0,
@@ -178,6 +316,14 @@ function measureExpression(durationMs) {
       hiddenAtStart,
       hiddenAtEnd: document.hidden,
       visibilityState: document.visibilityState,
+      gpuTimerSupported,
+      gpuTimedFrames,
+      gpuPendingFrames,
+      gpuFrameTimeMs: gpuTimedFrames > 0 ? gpuMsTotal / gpuTimedFrames : null,
+      gpuActivePercent:
+        gpuTimerSupported && elapsedSec > 0
+          ? (gpuMsTotal / (elapsedSec * 1000)) * 100
+          : null,
     };
   })()`;
 }
@@ -755,6 +901,9 @@ function summarizeTarget(runs, label) {
     gpu3dMaxPercent: average((run) => run.gpu?.gpu3dMaxPercent),
     gpu3dSumAvgPercent: average((run) => run.gpu?.gpu3dSumAvgPercent),
     gpuProcessCpuPercent: average((run) => run.gpuProcessCpuPercent),
+    gpuActivePercent: average((run) => run.gpuActivePercent),
+    gpuFrameTimeMs: average((run) => run.gpuFrameTimeMs),
+    gpuTimerSupported: successful.some((run) => run.gpuTimerSupported === true),
   };
 }
 
@@ -795,6 +944,8 @@ function printSummary(before, after) {
     ["WebGL 렌더 FPS", before.renderedFps, after.renderedFps, 2],
     ["draw calls / 초", before.drawCallsPerSec, after.drawCallsPerSec, 1],
     ["GPU 3D 사용률 (%)", before.gpu3dAvgPercent, after.gpu3dAvgPercent, 1],
+    ["WebGL GPU 사용률 (%)", before.gpuActivePercent, after.gpuActivePercent, 1],
+    ["GPU 프레임 시간 (ms)", before.gpuFrameTimeMs, after.gpuFrameTimeMs, 2],
     ["GPU 프로세스 CPU (%)", before.gpuProcessCpuPercent, after.gpuProcessCpuPercent, 1],
     ["평균 프레임 시간 (ms)", before.averageFrameMs, after.averageFrameMs, 2],
     ["p95 프레임 시간 (ms)", before.p95FrameMs, after.p95FrameMs, 2],
@@ -901,7 +1052,9 @@ async function main() {
           runs.push(run);
           const gpuText = run.gpu
             ? `, GPU 3D ${formatValue(run.gpu.gpu3dAvgPercent, 1)}%`
-            : ", GPU 3D n/a";
+            : run.gpuActivePercent !== null && run.gpuActivePercent !== undefined
+              ? `, GPU WebGL ${formatValue(run.gpuActivePercent, 1)}%`
+              : ", GPU 3D n/a";
           console.log(
             `완료 (화면 FPS ${formatValue(run.displayFps, 1)}, 렌더 FPS ${formatValue(run.renderedFps, 2)}, draw/s ${formatValue(run.drawCallsPerSec, 1)}${gpuText})`,
           );
@@ -928,6 +1081,14 @@ async function main() {
       gpu3dAvgPercent: afterSummary.gpu3dAvgPercent !== null && beforeSummary.gpu3dAvgPercent !== null
         ? afterSummary.gpu3dAvgPercent - beforeSummary.gpu3dAvgPercent
         : null,
+      gpuActivePercent:
+        afterSummary.gpuActivePercent !== null && beforeSummary.gpuActivePercent !== null
+          ? afterSummary.gpuActivePercent - beforeSummary.gpuActivePercent
+          : null,
+      gpuFrameTimeMs:
+        afterSummary.gpuFrameTimeMs !== null && beforeSummary.gpuFrameTimeMs !== null
+          ? afterSummary.gpuFrameTimeMs - beforeSummary.gpuFrameTimeMs
+          : null,
       gpuProcessCpuPercent:
         afterSummary.gpuProcessCpuPercent !== null && beforeSummary.gpuProcessCpuPercent !== null
           ? afterSummary.gpuProcessCpuPercent - beforeSummary.gpuProcessCpuPercent
@@ -936,7 +1097,7 @@ async function main() {
     const firstMeasuredRun = runs.find((run) => !run.error);
     if (sampler && sampler.samples.length === 0 && !options.noGpuSampler) {
       console.log(
-        "\n알림: GPU 3D 사용률 샘플을 얻지 못했습니다. Windows GPU Engine 카운터나 nvidia-smi를 확인하거나, 작업 관리자로 GPU 사용률을 수동 기록하세요.",
+        "\n알림: OS GPU 3D 사용률 샘플을 얻지 못했습니다. WebGL GPU 사용률 또는 작업 관리자 수동 기록을 사용하세요.",
       );
     }
     if (firstMeasuredRun) {
@@ -951,8 +1112,12 @@ async function main() {
     }
     printSummary(beforeSummary, afterSummary);
     if (!sampler || sampler.samples.length === 0) {
+      const hasWebglGpu =
+        beforeSummary.gpuActivePercent !== null || afterSummary.gpuActivePercent !== null;
       console.log(
-        "GPU 3D 사용률: 자동 측정값 없음. 절차서의 수동 측정 방법으로 GPU 사용률을 기록하세요.",
+        hasWebglGpu
+          ? "GPU 3D 사용률: OS 자동 측정값 없음. 대신 WebGL GPU 사용률(gpuActivePercent)을 기록했습니다. OS 전체 GPU 사용률이 필요하면 절차서의 수동 측정 방법을 사용하세요."
+          : "GPU 3D 사용률: 자동 측정값 없음. 절차서의 수동 측정 방법으로 GPU 사용률을 기록하세요.",
       );
     }
     if (beforeSummary.completedRuns === 0 || afterSummary.completedRuns === 0) {
@@ -972,6 +1137,8 @@ async function main() {
         canvas: firstMeasuredRun?.canvas ?? null,
         viewport: firstMeasuredRun?.viewport ?? { width: options.width, height: options.height },
         gpuSamplerSource: sampler?.source ?? null,
+        gpuTimerSupported:
+          beforeSummary.gpuTimerSupported || afterSummary.gpuTimerSupported,
       },
       options: {
         before: options.before,
