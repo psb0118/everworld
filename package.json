@@ -10,10 +10,10 @@
     "perf:render": "node scripts/measure-render-performance.mjs"
   },
   "dependencies": {
-    "three": "^0.170.0"
+    "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/three": "^0.170.0",
+    "@types/three": "^0.187.0",
     "typescript": "^5.7.2",
     "vite": "^6.4.6",
     "vitest": "^5.1.2"
