@@ -159,7 +159,13 @@ app.innerHTML = `
     </div>
   </div>
   <header class="topbar">
-    <a class="brand" href="#" aria-label="EVERWORLD 홈">EVERWORLD <span>사업 경영 시뮬레이션</span></a>
+    <a class="brand" href="#" aria-label="장사왕 홈">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M2.5 7.5l5 3.5L12 4l4.5 7 5-3.5-2 11h-15l-2-11z" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-name">장사왕</span>
+      <span class="brand-sub">사업 경영 시뮬레이션</span>
+    </a>
     <div class="top-metrics">
       <div><small>보유 현금</small><strong id="cashValue">-</strong></div>
       <div><small>브랜드 평판</small><strong id="reputationValue">-</strong></div>
@@ -177,7 +183,7 @@ app.innerHTML = `
         <span class="status-pill" id="businessStatus">영업 준비</span>
       </div>
       <section class="scene-card">
-        <div class="scene-heading"><div><p class="eyebrow">매장 풍경</p><h2 id="sceneTitle">에버월드 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
+        <div class="scene-heading"><div><p class="eyebrow">매장 풍경</p><h2 id="sceneTitle">우리 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
         <div id="storeScene" class="store-scene" aria-label="식당 내부 3D 장면"></div>
         <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>영업일 제 <b id="sceneDay">1</b>일</span></div>
       </section>
@@ -307,7 +313,7 @@ app.innerHTML = `
       </section>
     </aside>
   </main>
-  <footer class="footer">EVERWORLD · 사업 경영 시뮬레이션 · v0.1.3</footer>
+  <footer class="footer">장사왕 · 사업 경영 시뮬레이션 · v0.1.3</footer>
 `;
 
 const $ = <T extends HTMLElement>(selector: string): T => {

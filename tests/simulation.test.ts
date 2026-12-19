@@ -1855,7 +1855,7 @@ describe("industry selection startup system", () => {
   it("uses the selected industry profile for the initial state", () => {
     const initial = createInitialState();
     expect(initial.businessType).toBe("restaurant");
-    expect(initial.businessName).toBe("에버월드 식당");
+    expect(initial.businessName).toBe("우리 식당");
     expect(initial.cash).toBe(ECONOMY.startingCash);
     const cafe = createInitialState("cafe");
     const definition = getBusinessType("cafe");

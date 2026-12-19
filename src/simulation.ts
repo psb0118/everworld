@@ -583,7 +583,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     name: "음식점",
     tagline: "메뉴·재료·주방을 직접 운영하는 기본 업종",
     description: "메뉴 가격과 재료, 직원, 시설, 상권을 관리하며 단골 식당을 키워.",
-    defaultName: "에버월드 식당",
+    defaultName: "우리 식당",
     startingCash: ECONOMY.startingCash,
     startingReputation: 50,
     startingDistrictId: "station",
@@ -595,7 +595,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     name: "카페",
     tagline: "커피와 디저트를 파는 감성 매장",
     description: "대학가에서 음료와 디저트를 팔며 젊은 손님을 모아.",
-    defaultName: "에버월드 카페",
+    defaultName: "우리 카페",
     startingCash: 20_000,
     startingReputation: 50,
     startingDistrictId: "university",
@@ -607,7 +607,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     name: "편의점",
     tagline: "24시간 생활 밀착형 매장",
     description: "역세권에서 간편식과 생필품을 빠르게 회전시키는 매장을 운영해.",
-    defaultName: "에버월드 편의점",
+    defaultName: "우리 편의점",
     startingCash: 20_000,
     startingReputation: 48,
     startingDistrictId: "station",
@@ -619,7 +619,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     name: "마트",
     tagline: "신선 식품과 생활용품을 함께 파는 동네 마트",
     description: "골목 상권에서 신선 식품과 생활용품을 넓은 진열대로 판매해.",
-    defaultName: "에버월드 마트",
+    defaultName: "우리 마트",
     startingCash: 18_000,
     startingReputation: 46,
     startingDistrictId: "alley",
@@ -631,7 +631,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     name: "호텔",
     tagline: "객실과 서비스를 제공하는 숙박 업종",
     description: "번화가에서 객실 예약과 서비스 품질을 관리하며 숙박 매출을 만들어.",
-    defaultName: "에버월드 호텔",
+    defaultName: "우리 호텔",
     startingCash: 28_000,
     startingReputation: 56,
     startingDistrictId: "downtown",
@@ -643,7 +643,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     name: "공장",
     tagline: "원자재를 사서 제품을 만들어 납품하는 제조 업종",
     description: "원자재 구매와 생산 설비, 납품 계약을 관리하며 제조 이익을 만들어.",
-    defaultName: "에버월드 공장",
+    defaultName: "우리 공장",
     startingCash: 19_000,
     startingReputation: 44,
     startingDistrictId: "alley",
@@ -701,7 +701,7 @@ export const MANAGER_POLICY = {
 } as const;
 
 export const SECOND_STORE_POLICY = {
-  name: "에버월드 2호점",
+  name: "우리 2호점",
   openingCost: 4_000,
 } as const;
 
@@ -850,7 +850,7 @@ export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
   {
     id: "central",
     name: "중앙도시",
-    country: "에버월드",
+    country: "대한민국",
     domestic: true,
     description: "본사가 있는 국가의 중심 도시. 안정적인 수요와 낮은 진출 비용이 장점이다.",
     entryCost: 1_500,
@@ -864,7 +864,7 @@ export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
   {
     id: "harbor",
     name: "항만지역",
-    country: "에버월드",
+    country: "대한민국",
     domestic: true,
     description: "물류가 활발한 항만 도시. 유통 수요가 꾸준하고 물류 거점으로 좋다.",
     entryCost: 2_200,
@@ -878,7 +878,7 @@ export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
   {
     id: "industrial",
     name: "산업지역",
-    country: "에버월드",
+    country: "대한민국",
     domestic: true,
     description: "공장과 기업이 모인 산업 도시. 경기 변화에 민감하지만 매출 규모가 크다.",
     entryCost: 2_800,
