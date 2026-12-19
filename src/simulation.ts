@@ -3554,7 +3554,7 @@ export function buyIngredient(
   const capacity = getIngredientCapacity(state, definition);
   const availableSpace = Math.max(0, capacity - current - reservedIncoming);
   const unitCost = definition.unitCost * (1 - getPurchaseDiscount(state));
-  const affordable = Math.floor(state.cash / unitCost);
+  const affordable = Math.max(0, Math.floor(state.cash / unitCost));
   const requestedQuantity = Number.isFinite(quantity) ? Math.max(0, Math.floor(quantity)) : 0;
   const purchased = Math.min(availableSpace, requestedQuantity, affordable);
   const cost = Math.round(purchased * unitCost * 100) / 100;

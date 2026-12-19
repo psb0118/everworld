@@ -131,6 +131,7 @@ import {
 import { clearSave, loadSave, writeSave, type SaveLoadResult } from "./save";
 import { buildStoreSceneModel, createStoreScene, type StoreSceneController } from "./storeScene";
 import { SCREEN_TABS, getScreenForTargetId, resolveInitialScreen, type ScreenId } from "./uiScreens";
+import { getModalTabTarget } from "./modalAccessibility";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("앱 컨테이너를 찾을 수 없습니다.");
@@ -1124,7 +1125,7 @@ function renderBranchPanel(): string {
     : '<p class="empty-state">아직 2호점 영업 기록이 없어요.</p>';
   return `
     <div class="branch-summary">
-      <div><small>본점 최근 순이익</small><strong class="${mainClass}">${mainLatest ? formatSignedMoney(mainLatest.netProfit) : "-"}</strong><small>누적 ${formatSignedMoney(state.totalNetProfit)}</small></div>
+      <div><small>본점 최근 순이익</small><strong class="${mainClass}">${mainLatest ? formatSignedMoney(mainLatest.netProfit) : "-"}</strong><small>본점 누적 ${formatSignedMoney(state.totalNetProfit)}</small></div>
       <div><small>2호점 최근 순이익</small><strong class="${branchClass}">${latest ? formatSignedMoney(latest.netProfit) : "-"}</strong><small>누적 ${formatSignedMoney(branch.totalNetProfit)}</small></div>
     </div>
     <div class="branch-detail">
@@ -1462,8 +1463,8 @@ function renderClosure(health: FinancialHealth, tips: RecoveryTip[]): void {
   $("#closureSummary").innerHTML = `
     <div><small>마지막 영업일</small><strong>제 ${state.closedOn ?? state.day}일</strong></div>
     <div><small>최종 현금</small><strong>${money(state.cash)}</strong></div>
-    <div><small>누적 매출</small><strong>${money(state.totalRevenue)}</strong></div>
-    <div><small>누적 순이익</small><strong>${formatSignedMoney(state.totalNetProfit)}</strong></div>
+    <div><small>본점 누적 매출</small><strong>${money(state.totalRevenue)}</strong></div>
+    <div><small>본점 누적 순이익</small><strong>${formatSignedMoney(state.totalNetProfit)}</strong></div>
     <div><small>마지막 하루 순이익</small><strong>${latest ? formatSignedMoney(latest.netProfit) : "-"}</strong></div>
     <div><small>하루 고정비</small><strong>${money(health.dailyFixedCost)}</strong></div>
   `;
@@ -1484,6 +1485,7 @@ function resetGame(): void {
   showSaveStatus("자동 저장", "");
   renderStartup();
   render({ save: false });
+  $("#startupTypes").querySelector<HTMLButtonElement>(".startup-type.selected")?.focus();
   updateMenuCostPreview();
 }
 
@@ -1650,8 +1652,13 @@ function render(options: { save?: boolean } = {}): void {
   riskBadge.className = `grade-badge risk-badge risk-${health.level}`;
   $("#riskPanelBody").innerHTML = renderRiskPanel(health, recoveryTips);
   const closed = state.closedOn !== null;
-  $("#closureScreen").classList.toggle("hidden", !closed);
-  if (closed) renderClosure(health, recoveryTips);
+  const closureScreen = $("#closureScreen");
+  const wasClosed = !closureScreen.classList.contains("hidden");
+  closureScreen.classList.toggle("hidden", !closed);
+  if (closed) {
+    renderClosure(health, recoveryTips);
+    if (!wasClosed) $("#restartAfterClosure").focus();
+  }
   const seat = getSeatUpgrade(view);
   const kitchen = getKitchenEquipment(view);
   const interior = getInteriorUpgrade(view);
@@ -1766,6 +1773,34 @@ function askConfirmation(copy: ConfirmationCopy): Promise<boolean> {
 const confirmDialog = $<HTMLDialogElement>("#confirmDialog");
 confirmDialog.addEventListener("click", (event) => {
   if (event.target === confirmDialog) confirmDialog.close("cancel");
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Tab") return;
+  const startup = $("#startupScreen");
+  const closure = $("#closureScreen");
+  const modal = !startup.classList.contains("hidden")
+    ? startup
+    : !closure.classList.contains("hidden")
+      ? closure
+      : null;
+  if (!modal) return;
+
+  const focusable = [...modal.querySelectorAll<HTMLElement>(
+    'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+  )].filter((element) => element.getClientRects().length > 0);
+  if (focusable.length === 0) {
+    event.preventDefault();
+    modal.tabIndex = -1;
+    modal.focus();
+    return;
+  }
+
+  const activeIndex = focusable.indexOf(document.activeElement as HTMLElement);
+  const target = getModalTabTarget(activeIndex, focusable.length, event.shiftKey);
+  if (!target) return;
+  event.preventDefault();
+  focusable[target === "first" ? 0 : focusable.length - 1]?.focus();
 });
 
 let menuNoticeTimer: number | undefined;
@@ -2324,6 +2359,9 @@ $("#startBusiness").addEventListener("click", () => {
   activeStore = "main";
   $("#startupScreen").classList.add("hidden");
   render();
+  const introTitle = $("#introTitle");
+  introTitle.tabIndex = -1;
+  introTitle.focus();
 });
 
 $("#newGame").addEventListener("click", async () => {

@@ -3,6 +3,7 @@ name: Business Simulation CI
 on:
   push:
     branches:
+      - main
       - redesign/business-simulation-v0.1.3
   pull_request:
     branches:
@@ -16,6 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run build
