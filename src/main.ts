@@ -203,11 +203,13 @@ function mutateActiveStore<T extends { state: BusinessState }>(action: (store: B
   return result;
 }
 
+const eyebrow = (text: string): string => `<p class="eyebrow">${text}</p>`;
+
 app.innerHTML = `
   <div id="startupScreen" class="startup-screen" role="dialog" aria-modal="true" aria-label="업종 선택 창업">
     <div class="startup-card">
       <div class="startup-intro">
-        <p class="eyebrow">새 가게 열기</p>
+        ${eyebrow("새 가게 열기")}
         <h2>어떤 업종으로 창업할까?</h2>
         <p class="muted">업종마다 시작 자금과 상권, 품목이 달라요. 원하는 업종을 고르세요.</p>
         <span class="seal startup-seal" aria-hidden="true">창업</span>
@@ -223,7 +225,7 @@ app.innerHTML = `
   <div id="closureScreen" class="startup-screen closure-screen hidden" role="dialog" aria-modal="true" aria-label="폐업 안내">
     <div class="startup-card closure-card">
       <div class="startup-intro">
-        <p class="eyebrow">영업 종료</p>
+        ${eyebrow("영업 종료")}
         <h2>사업을 접었어요</h2>
         <p id="closureReason" class="muted"></p>
         <span class="seal seal-closed" aria-hidden="true">폐업</span>
@@ -268,22 +270,22 @@ app.innerHTML = `
   <main class="layout">
     <div class="screen screen-today" id="todayScreen" data-screen="today">
       <div class="intro-row">
-        <div><p class="eyebrow">나의 첫 가게</p><h1 id="introTitle">작은 식당에서 시작하기</h1><p class="muted" id="introDescription">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
+        <div>${eyebrow("나의 첫 가게")}<h1 id="introTitle">작은 식당에서 시작하기</h1><p class="muted" id="introDescription">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
         <span class="status-pill" id="businessStatus">영업 준비</span>
       </div>
       <section class="panel todo-panel" id="todoSection">
-        <div class="section-heading"><div><p class="eyebrow">오늘의 준비</p><h2>오늘 할 일</h2></div><span class="grade-badge" id="todoBadge">-</span></div>
+        <div class="section-heading"><div>${eyebrow("오늘의 준비")}<h2>오늘 할 일</h2></div><span class="grade-badge" id="todoBadge">-</span></div>
         <div id="firstGoalGuide" class="first-goal-guide" hidden></div>
         <div id="todoChecklist" class="todo-list"></div>
       </section>
       <section class="panel risk-panel" id="riskSection">
-        <div class="section-heading"><div><p class="eyebrow">현금 점검</p><h2>자금 위험과 회복 안내</h2></div><span class="grade-badge risk-badge" id="riskBadge">-</span></div>
+        <div class="section-heading"><div>${eyebrow("현금 점검")}<h2>자금 위험과 회복 안내</h2></div><span class="grade-badge risk-badge" id="riskBadge">-</span></div>
         <div id="riskPanelBody"></div>
       </section>
     </div>
     <div class="screen screen-store" id="storeScreen" data-screen="store" hidden>
       <section class="scene-card" id="sceneSection">
-        <div class="scene-heading"><div><p class="eyebrow">매장 풍경</p><h2 id="sceneTitle">우리 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
+        <div class="scene-heading"><div>${eyebrow("매장 풍경")}<h2 id="sceneTitle">우리 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
         <div class="scene-stage">
           <div id="storeScene" class="store-scene" role="group" aria-label="매장 내부 3D 장면"></div>
           <div class="scene-overlay" aria-hidden="true"><span id="sceneStatusBadge" class="scene-status">영업 준비</span><span id="sceneStoreBadge" class="scene-store-badge">본점</span></div>
@@ -291,7 +293,7 @@ app.innerHTML = `
         <div class="scene-foot"><span id="sceneSummary">직원 2명 · 시설 1단계</span><span>영업일 제 <b id="sceneDay">1</b>일</span></div>
       </section>
       <section class="panel brand-panel" id="brandSection">
-        <div class="section-heading"><div><p class="eyebrow">가게 이름값</p><h2>매장 등급과 브랜드 평판</h2></div><span class="grade-badge" id="storeGradeBadge">-</span></div>
+        <div class="section-heading"><div>${eyebrow("가게 이름값")}<h2>매장 등급과 브랜드 평판</h2></div><span class="grade-badge" id="storeGradeBadge">-</span></div>
         <div class="brand-summary">
           <div><small>브랜드 평판</small><strong id="brandReputation">-</strong></div>
           <div><small>누적 리뷰</small><strong id="brandReviewCount">-</strong></div>
@@ -304,46 +306,46 @@ app.innerHTML = `
     </div>
     <div class="screen screen-goal" id="goalScreen" data-screen="goal" hidden>
       <section class="panel goal-panel" id="goalSection">
-        <div class="section-heading"><div><p class="eyebrow">목표 수첩</p><h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
+        <div class="section-heading"><div>${eyebrow("목표 수첩")}<h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
         <div id="goalPanelBody"></div>
       </section>
     </div>
     <div class="screen screen-expand" id="expandScreen" data-screen="expand" hidden>
       <section class="panel branch-panel expandable-panel" id="branchSection">
-        <div class="section-heading"><div><p class="eyebrow">두 번째 가게</p><h2>두 번째 매장과 지점별 손익</h2></div><div class="heading-tools"><span class="grade-badge" id="branchBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="branch" aria-expanded="false" aria-controls="branchPanel" hidden>펼치기</button></div></div>
+        <div class="section-heading"><div>${eyebrow("두 번째 가게")}<h2>두 번째 매장과 지점별 손익</h2></div><div class="heading-tools"><span class="grade-badge" id="branchBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="branch" aria-expanded="false" aria-controls="branchPanel" hidden>펼치기</button></div></div>
         <p class="panel-lock-note" id="branchLockNote" hidden></p>
         <div id="branchPanel" class="panel-body"></div>
       </section>
       <section class="hq-panel panel expandable-panel" id="hqSection">
-        <div class="section-heading"><div><p class="eyebrow">본사</p><h2>본사·물류·공동 구매</h2></div><div class="heading-tools"><span class="grade-badge" id="hqBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="hq" aria-expanded="false" aria-controls="hqPanel" hidden>펼치기</button></div></div>
+        <div class="section-heading"><div>${eyebrow("본사")}<h2>본사·물류·공동 구매</h2></div><div class="heading-tools"><span class="grade-badge" id="hqBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="hq" aria-expanded="false" aria-controls="hqPanel" hidden>펼치기</button></div></div>
         <p class="panel-lock-note" id="hqLockNote" hidden></p>
         <div id="hqPanel" class="panel-body"></div>
       </section>
       <section class="franchise-panel panel expandable-panel" id="franchiseSection">
-        <div class="section-heading"><div><p class="eyebrow">가맹 사업</p><h2>프랜차이즈와 가맹점 관리</h2></div><div class="heading-tools"><span class="grade-badge" id="franchiseBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="franchise" aria-expanded="false" aria-controls="franchisePanel" hidden>펼치기</button></div></div>
+        <div class="section-heading"><div>${eyebrow("가맹 사업")}<h2>프랜차이즈와 가맹점 관리</h2></div><div class="heading-tools"><span class="grade-badge" id="franchiseBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="franchise" aria-expanded="false" aria-controls="franchisePanel" hidden>펼치기</button></div></div>
         <p class="panel-lock-note" id="franchiseLockNote" hidden></p>
         <div id="franchisePanel" class="panel-body"></div>
       </section>
       <section class="acquisition-panel panel expandable-panel" id="acquisitionSection">
-        <div class="section-heading"><div><p class="eyebrow">기업 인수</p><h2>기업 인수와 자회사</h2></div><div class="heading-tools"><span class="grade-badge" id="acquisitionBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="acquisition" aria-expanded="false" aria-controls="acquisitionPanel" hidden>펼치기</button></div></div>
+        <div class="section-heading"><div>${eyebrow("기업 인수")}<h2>기업 인수와 자회사</h2></div><div class="heading-tools"><span class="grade-badge" id="acquisitionBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="acquisition" aria-expanded="false" aria-controls="acquisitionPanel" hidden>펼치기</button></div></div>
         <p class="panel-lock-note" id="acquisitionLockNote" hidden></p>
         <div id="acquisitionPanel" class="panel-body"></div>
       </section>
       <section class="region-panel panel expandable-panel" id="regionSection">
-        <div class="section-heading"><div><p class="eyebrow">더 넓은 시장</p><h2>지역·국가 시장과 거시경제</h2></div><div class="heading-tools"><span class="grade-badge" id="regionBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="region" aria-expanded="false" aria-controls="regionPanel" hidden>펼치기</button></div></div>
+        <div class="section-heading"><div>${eyebrow("더 넓은 시장")}<h2>지역·국가 시장과 거시경제</h2></div><div class="heading-tools"><span class="grade-badge" id="regionBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="region" aria-expanded="false" aria-controls="regionPanel" hidden>펼치기</button></div></div>
         <p class="panel-lock-note" id="regionLockNote" hidden></p>
         <div id="regionPanel" class="panel-body"></div>
       </section>
     </div>
     <div class="screen screen-finance" id="financeScreen" data-screen="finance" hidden>
       <section class="finance-panel panel" id="financeSection">
-        <div class="section-heading"><div><p class="eyebrow">장부</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
+        <div class="section-heading"><div>${eyebrow("장부")}<h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
         <div id="financePanel"></div>
       </section>
     </div>
     <div class="screen screen-report" id="reportScreen" data-screen="report" hidden>
       <section class="report-card" id="reportSection">
-        <div class="section-heading"><div><p class="eyebrow">영업 일지</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
+        <div class="section-heading"><div>${eyebrow("영업 일지")}<h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
         <div id="reportList" class="report-list"><p class="empty-state">${EMPTY_REPORT_TEXT}</p></div>
       </section>
     </div>
@@ -354,7 +356,7 @@ app.innerHTML = `
           <div class="quick-copy"><strong>어제 설정 다시 쓰기</strong><small id="yesterdaySettingsHint">하루 영업을 마치면 그날 설정이 저장돼요.</small></div>
           <button id="repeatYesterday" type="button" class="buy-button" disabled>어제 설정 그대로</button>
         </div>
-        <div class="section-heading"><div><p class="eyebrow">매일 운영</p><h2 id="menuHeading">메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
+        <div class="section-heading"><div>${eyebrow("매일 운영")}<h2 id="menuHeading">메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
         <div id="menuList" class="menu-list"></div>
         <div class="develop-block">
           <div class="control-label"><span id="developLabel">새 메뉴 개발</span><strong>개발비 ${money(MENU_DEVELOPMENT.cost)}</strong></div>
@@ -373,7 +375,7 @@ app.innerHTML = `
           <label class="toggle-row"><input type="checkbox" id="discountExpiring"><span><b>임박 재료 할인</b><small>오늘·내일 만료 재료를 쓰는 메뉴를 ${expiryDiscountPercent}% 할인해요.</small></span></label>
           <label class="toggle-row"><input type="checkbox" id="emergencyMenuAdjust"><span><b>긴급 메뉴 조정</b><small>재료가 부족한 메뉴의 손님을 팔 수 있는 메뉴로 돌려요.</small></span></label>
         </div>
-        <div class="section-heading ingredient-heading"><div><p class="eyebrow">재고</p><h2 id="ingredientHeading">식재료 관리</h2></div></div>
+        <div class="section-heading ingredient-heading"><div>${eyebrow("재고")}<h2 id="ingredientHeading">식재료 관리</h2></div></div>
         <div id="orderAssistant" class="assistant-block">
           <div class="control-label"><span>추천 발주</span><strong id="recommendedOrderCost">-</strong></div>
           <p id="recommendedOrderText" class="hint"></p>
@@ -386,7 +388,7 @@ app.innerHTML = `
         </div>
         <div id="ingredientList" class="ingredient-list"></div>
         <p class="hint">영업 전 재고가 발주점 이하이면 자동으로 미리 주문해요.</p>
-        <div class="section-heading supplier-heading"><div><p class="eyebrow">거래처</p><h2>공급업체 주문</h2></div></div>
+        <div class="section-heading supplier-heading"><div>${eyebrow("거래처")}<h2>공급업체 주문</h2></div></div>
         <div id="supplierList" class="supplier-list"></div>
         <p class="hint supplier-hint">물가가 오르면 단가가 오르고, 신뢰도가 낮으면 납품이 늦어요.</p>
         <div id="supplierOrderList" class="supplier-order-list"></div>
@@ -429,7 +431,7 @@ app.innerHTML = `
         </details>
       </section>
       <section class="panel market-panel" id="marketSection">
-        <div class="section-heading"><div><p class="eyebrow">동네 시장</p><h2>주변 상권</h2></div></div>
+        <div class="section-heading"><div>${eyebrow("동네 시장")}<h2>주변 상권</h2></div></div>
         <div class="market-row"><span id="competitorLabel">경쟁 식당 평균 가격</span><strong id="competitorValue">-</strong></div>
         <div class="market-row"><span>지역 경기 지수</span><strong id="economyValue">-</strong></div>
         <div class="market-row"><span id="demandLabel">오늘 예상 손님</span><strong id="demandValue">-</strong></div>
@@ -437,7 +439,7 @@ app.innerHTML = `
         <div class="market-row"><span>서비스 점수</span><strong id="serviceValue">-</strong></div>
         <div class="market-row"><span>예상 대기 시간</span><strong id="waitValue">-</strong></div>
         <p class="hint">경기·경쟁 가격은 매일 바뀌고, 위생·서비스·대기가 평점에 반영돼요.</p>
-        <div class="section-heading district-heading"><div><p class="eyebrow">상권</p><h2>상권 선택</h2></div><span class="live-dot" id="districtName">-</span></div>
+        <div class="section-heading district-heading"><div>${eyebrow("상권")}<h2>상권 선택</h2></div><span class="live-dot" id="districtName">-</span></div>
         <p id="districtDescription" class="hint district-desc">-</p>
         <div class="district-stats">
           <div><small>유동 인구</small><strong id="districtTraffic">-</strong></div>
