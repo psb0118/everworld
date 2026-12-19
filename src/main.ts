@@ -1754,9 +1754,29 @@ function askConfirmation(copy: ConfirmationCopy): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     const onClose = (): void => {
       dialog.removeEventListener("close", onClose);
+      dialog.removeEventListener("keydown", onKeyDown);
       resolve(dialog.returnValue === "confirm");
     };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        dialog.close("cancel");
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = [cancelButton, confirmButton];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
     dialog.addEventListener("close", onClose);
+    dialog.addEventListener("keydown", onKeyDown);
     dialog.returnValue = "cancel";
     dialog.showModal();
     cancelButton.focus();
