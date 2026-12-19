@@ -596,7 +596,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     tagline: "커피와 디저트를 파는 감성 매장",
     description: "대학가에서 음료와 디저트를 팔며 젊은 손님을 모아.",
     defaultName: "에버월드 카페",
-    startingCash: 15_000,
+    startingCash: 20_000,
     startingReputation: 50,
     startingDistrictId: "university",
     highlights: ["음료 메뉴", "디저트 진열", "테이크아웃"],
@@ -620,7 +620,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     tagline: "신선 식품과 생활용품을 함께 파는 동네 마트",
     description: "골목 상권에서 신선 식품과 생활용품을 넓은 진열대로 판매해.",
     defaultName: "에버월드 마트",
-    startingCash: 24_000,
+    startingCash: 18_000,
     startingReputation: 46,
     startingDistrictId: "alley",
     highlights: ["신선 식품", "생활용품", "넓은 진열대"],
@@ -632,7 +632,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     tagline: "객실과 서비스를 제공하는 숙박 업종",
     description: "번화가에서 객실 예약과 서비스 품질을 관리하며 숙박 매출을 만들어.",
     defaultName: "에버월드 호텔",
-    startingCash: 45_000,
+    startingCash: 28_000,
     startingReputation: 56,
     startingDistrictId: "downtown",
     highlights: ["객실 예약", "서비스 품질", "시설 투자"],
@@ -644,7 +644,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     tagline: "원자재를 사서 제품을 만들어 납품하는 제조 업종",
     description: "원자재 구매와 생산 설비, 납품 계약을 관리하며 제조 이익을 만들어.",
     defaultName: "에버월드 공장",
-    startingCash: 38_000,
+    startingCash: 19_000,
     startingReputation: 44,
     startingDistrictId: "alley",
     highlights: ["원자재 조달", "생산 설비", "납품 계약"],
@@ -768,6 +768,11 @@ export const BANKRUPTCY_POLICY = {
   maxNegativeCashDays: 3,
   warningFixedCostDays: 1,
   cautionFixedCostDays: 3,
+} as const;
+
+export const GOAL_POLICY = {
+  earlyRevenueStartingCashShare: 0.1,
+  earlyReviewTarget: 8,
 } as const;
 
 export const ACQUISITION_POLICY = {
@@ -2990,67 +2995,75 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
 
 interface GoalDefinition {
   id: string;
-  title: string;
-  description: string;
-  target: number;
+  getTitle(state: BusinessState): string;
+  getDescription(state: BusinessState): string;
+  getTarget(state: BusinessState): number;
   getCurrent(state: BusinessState): number;
   formatValue(current: number, target: number, completed: boolean): string;
+}
+
+function earlyRevenueTarget(state: BusinessState): number {
+  const raw =
+    getBusinessType(state.businessType).startingCash * GOAL_POLICY.earlyRevenueStartingCashShare;
+  return Math.max(100, Math.round(raw / 100) * 100);
 }
 
 const BUSINESS_GOALS: readonly GoalDefinition[] = [
   {
     id: "first-sale",
-    title: "첫 영업 완료",
-    description: "하루 영업을 마치고 첫 손님과 매출을 만들어 봐.",
-    target: 1,
+    getTitle: () => "첫 영업 완료",
+    getDescription: () => "하루 영업을 마치고 첫 손님과 매출을 만들어 봐.",
+    getTarget: () => 1,
     getCurrent: (state) => Math.max(0, state.day - 1),
     formatValue: (current, target) => `${Math.min(current, target)} / ${target}일`,
   },
   {
-    id: "revenue-5m",
-    title: "누적 매출 500만원",
-    description: "가격과 메뉴를 관리해 누적 매출 500만원을 넘겨 봐.",
-    target: 5_000,
+    id: "revenue-early",
+    getTitle: (state) => `초반 매출 ${formatWon(earlyRevenueTarget(state))}`,
+    getDescription: () =>
+      `시작 자금의 ${Math.round(GOAL_POLICY.earlyRevenueStartingCashShare * 100)}%만큼 매출을 올려 초반 운영을 안정시켜 봐.`,
+    getTarget: (state) => earlyRevenueTarget(state),
     getCurrent: (state) => state.totalRevenue,
     formatValue: (current, target) => `${formatWon(Math.min(current, target))} / ${formatWon(target)}`,
   },
   {
-    id: "reviews-12",
-    title: "고객 리뷰 12개 모으기",
-    description: "위생과 서비스를 챙겨 손님 리뷰를 12개까지 모아.",
-    target: 12,
+    id: "reviews-8",
+    getTitle: () => `고객 리뷰 ${GOAL_POLICY.earlyReviewTarget}개 모으기`,
+    getDescription: () =>
+      `위생과 서비스를 챙겨 손님 리뷰를 ${GOAL_POLICY.earlyReviewTarget}개까지 모아.`,
+    getTarget: () => GOAL_POLICY.earlyReviewTarget,
     getCurrent: (state) => state.brandReviewCount,
     formatValue: (current, target) => `${Math.min(current, target)}개 / ${target}개`,
   },
   {
     id: "second-store",
-    title: "두 번째 매장 개설",
-    description: "현금을 모아 다른 상권에 두 번째 매장을 열어.",
-    target: 1,
+    getTitle: () => "두 번째 매장 개설",
+    getDescription: () => "현금을 모아 다른 상권에 두 번째 매장을 열어.",
+    getTarget: () => 1,
     getCurrent: (state) => (state.secondBranch ? 1 : 0),
     formatValue: (_current, _target, completed) => (completed ? "개설 완료" : "미개설"),
   },
   {
     id: "headquarters",
-    title: "본사 설립",
-    description: "두 번째 매장을 연 뒤 본사를 세워 물류와 공동 구매를 시작해.",
-    target: 1,
+    getTitle: () => "본사 설립",
+    getDescription: () => "두 번째 매장을 연 뒤 본사를 세워 물류와 공동 구매를 시작해.",
+    getTarget: () => 1,
     getCurrent: (state) => (state.headquarters.established ? 1 : 0),
     formatValue: (_current, _target, completed) => (completed ? "설립 완료" : "미설립"),
   },
   {
     id: "franchise",
-    title: "프랜차이즈 설립",
-    description: "본사 설립 뒤 프랜차이즈를 시작해 로열티 수익을 만들어.",
-    target: 1,
+    getTitle: () => "프랜차이즈 설립",
+    getDescription: () => "본사 설립 뒤 프랜차이즈를 시작해 로열티 수익을 만들어.",
+    getTarget: () => 1,
     getCurrent: (state) => (state.franchise.established ? 1 : 0),
     formatValue: (_current, _target, completed) => (completed ? "설립 완료" : "미설립"),
   },
   {
     id: "expansion",
-    title: "기업 확장",
-    description: "자회사 1곳을 인수하거나 지역·국가 시장 1곳에 진출해.",
-    target: 1,
+    getTitle: () => "기업 확장",
+    getDescription: () => "자회사 1곳을 인수하거나 지역·국가 시장 1곳에 진출해.",
+    getTarget: () => 1,
     getCurrent: (state) =>
       state.acquisition.subsidiaries.length +
       state.marketExpansion.regions.filter((region) => region.entered).length,
@@ -3060,18 +3073,19 @@ const BUSINESS_GOALS: readonly GoalDefinition[] = [
 
 export function getGoalProgress(state: BusinessState): GoalProgress[] {
   return BUSINESS_GOALS.map((goal) => {
+    const target = goal.getTarget(state);
     const rawCurrent = Math.max(0, goal.getCurrent(state));
-    const current = Math.min(rawCurrent, goal.target);
-    const completed = rawCurrent >= goal.target;
+    const current = Math.min(rawCurrent, target);
+    const completed = rawCurrent >= target;
     return {
       id: goal.id,
-      title: goal.title,
-      description: goal.description,
+      title: goal.getTitle(state),
+      description: goal.getDescription(state),
       current,
-      target: goal.target,
+      target,
       completed,
-      percent: goal.target > 0 ? Math.round(Math.min(100, (rawCurrent / goal.target) * 100)) : 100,
-      valueLabel: goal.formatValue(rawCurrent, goal.target, completed),
+      percent: target > 0 ? Math.round(Math.min(100, (rawCurrent / target) * 100)) : 100,
+      valueLabel: goal.formatValue(rawCurrent, target, completed),
     };
   });
 }

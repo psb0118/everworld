@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   BANKRUPTCY_POLICY,
+  BUSINESS_TYPES,
+  INGREDIENTS,
+  buyIngredient,
   createInitialState,
   getEstimatedDailyFixedCost,
   getFinancialHealth,
@@ -132,6 +135,9 @@ describe("stage goals", () => {
     expect(initialGoals[0]?.id).toBe("first-sale");
     expect(initialGoals[0]?.completed).toBe(false);
     expect(initialGoals[0]?.percent).toBe(0);
+    expect(initialGoals[1]?.id).toBe("revenue-early");
+    expect(initialGoals[1]?.target).toBe(1_800);
+    expect(initialGoals[2]?.id).toBe("reviews-8");
 
     const next = runBusinessDay(createInitialState("restaurant"));
     const nextGoals = getGoalProgress(next);
@@ -139,6 +145,53 @@ describe("stage goals", () => {
     expect(nextGoals[0]?.percent).toBe(100);
     expect(nextGoals[1]?.completed).toBe(false);
     expect(nextGoals[1]?.percent).toBeGreaterThan(0);
+  });
+
+  it("keeps starting cash runway fair across industries", () => {
+    const coverages = BUSINESS_TYPES.map((type) => {
+      const state = createInitialState(type.id);
+      return state.cash / getEstimatedDailyFixedCost(state);
+    });
+
+    expect(Math.min(...coverages)).toBeGreaterThanOrEqual(35);
+    expect(Math.max(...coverages)).toBeLessThanOrEqual(45);
+    expect(Math.max(...coverages) - Math.min(...coverages)).toBeLessThanOrEqual(8);
+  });
+
+  it("paces early goals similarly across industries with active restocking", () => {
+    const results = BUSINESS_TYPES.map((type) => {
+      let state = createInitialState(type.id);
+      const completedOn: Record<string, number | null> = {
+        "first-sale": null,
+        "revenue-early": null,
+        "reviews-8": null,
+      };
+      for (let dayIndex = 0; dayIndex < 12 && state.closedOn === null; dayIndex += 1) {
+        for (const ingredient of INGREDIENTS) {
+          const current = state.ingredients.find((item) => item.id === ingredient.id)?.quantity ?? 0;
+          if (current < 70) {
+            state = buyIngredient(state, ingredient.id, 70 - current).state;
+          }
+        }
+        state = runBusinessDay(state);
+        for (const goal of getGoalProgress(state)) {
+          if (goal.id in completedOn && completedOn[goal.id] === null && goal.completed) {
+            completedOn[goal.id] = state.day - 1;
+          }
+        }
+      }
+      return { type: type.id, goals: getGoalProgress(state), completedOn };
+    });
+
+    const revenueTargets = results.map((result) => result.goals[1]?.target ?? 0);
+    expect(Math.min(...revenueTargets)).toBeGreaterThanOrEqual(1_500);
+    expect(Math.max(...revenueTargets)).toBeLessThanOrEqual(3_000);
+
+    const revenueDays = results.map((result) => result.completedOn["revenue-early"] ?? 99);
+    const reviewDays = results.map((result) => result.completedOn["reviews-8"] ?? 99);
+    expect(Math.max(...revenueDays)).toBeLessThanOrEqual(6);
+    expect(Math.max(...revenueDays) - Math.min(...revenueDays)).toBeLessThanOrEqual(2);
+    expect(Math.max(...reviewDays) - Math.min(...reviewDays)).toBe(0);
   });
 
   it("marks all goals complete when the business reaches every milestone", () => {
