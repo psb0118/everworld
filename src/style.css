@@ -5,11 +5,9 @@
   --ink: #20233a;
   --ink-2: #3c4057;
   --muted: #6f7386;
-  --line: #20233a;
   --line-soft: #d7dae5;
   --coral: #ee5a34;
   --coral-dark: #b2391c;
-  --coral-soft: #f9e6dd;
   --yellow: #f3c64a;
   --yellow-soft: #fbf1cf;
   --mint: #5ca48f;
@@ -271,17 +269,11 @@ input[type="checkbox"] {
 .new-game-button {
   font-size: 11.5px;
   padding: 6px 11px;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1.5px solid var(--ink);
   border-radius: 7px;
-  box-shadow: 0 2px 0 var(--ink);
 }
 
 .new-game-button:hover:not(:disabled) {
   background: var(--yellow-soft);
-  border-color: var(--ink);
-  box-shadow: 0 3px 0 var(--ink);
 }
 
 /* ---------- 기본 레이아웃 ---------- */
@@ -742,21 +734,14 @@ input[type="checkbox"] {
 
 .panel-toggle {
   padding: 4px 10px;
-  border: 1.5px solid var(--ink);
   border-radius: 6px;
-  background: var(--surface);
-  box-shadow: 0 2px 0 var(--ink);
-  color: var(--ink);
   font-size: 11px;
-  font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
 }
 
 .panel-toggle:hover:not(:disabled) {
   background: var(--yellow-soft);
-  transform: translateY(-1px);
-  box-shadow: 0 3px 0 var(--ink);
 }
 
 .panel-toggle[aria-expanded="true"] {
@@ -766,7 +751,6 @@ input[type="checkbox"] {
 
 .panel-toggle[aria-expanded="true"]:hover:not(:disabled) {
   background: #343a60;
-  color: #fff;
 }
 
 .panel-lock-note {
@@ -822,14 +806,9 @@ input[type="checkbox"] {
   background: #eef1fa;
   border-color: #c7d0ea;
   color: var(--muted);
-  box-shadow: none;
 }
 
 /* ---------- 영업 일지 ---------- */
-.report-list {
-  padding: 0;
-}
-
 .report-row {
   display: flex;
   justify-content: space-between;
@@ -980,10 +959,6 @@ input[type="checkbox"] {
 
 .brand-panel .grade-progress {
   margin-bottom: 4px;
-}
-
-.brand-panel .grade-progress span {
-  background: var(--coral);
 }
 
 .goal-progress-row {
@@ -1212,12 +1187,7 @@ input[type="checkbox"] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
   gap: 9px;
-  margin-bottom: 13px;
-}
-
-.brand-summary {
   margin-bottom: 14px;
-  padding-bottom: 0;
 }
 
 .brand-summary > div,
@@ -1339,14 +1309,6 @@ input[type="checkbox"] {
 
 .branch-summary strong {
   font-size: 15px;
-}
-
-.branch-summary strong.positive {
-  color: var(--green);
-}
-
-.branch-summary strong.negative {
-  color: var(--red);
 }
 
 .branch-detail,
@@ -1748,8 +1710,6 @@ input[type="checkbox"] {
   color: var(--muted);
   background: #f1f2f5;
   border-color: var(--line-soft);
-  box-shadow: none;
-  cursor: not-allowed;
 }
 
 .store-tab-label {
@@ -1807,8 +1767,6 @@ input[type="checkbox"] {
 .quick-settings .buy-button:disabled,
 .assistant-block .buy-button:disabled {
   opacity: 0.48;
-  cursor: not-allowed;
-  box-shadow: none;
 }
 
 .assistant-block {
@@ -2511,7 +2469,6 @@ input[type="checkbox"] {
 
 .seal.seal-closed {
   background: var(--coral);
-  font-size: 20px;
 }
 
 .startup-types {
@@ -2650,8 +2607,7 @@ input[type="checkbox"] {
 }
 
 .startup-stats > div {
-  background: var(--surface) !important;
-  border: 1px solid var(--line-soft) !important;
+  background: var(--surface);
 }
 
 .startup-stats strong {
@@ -2897,10 +2853,6 @@ input[type="checkbox"] {
     font-size: 17px;
   }
 
-  .seal.seal-closed {
-    font-size: 17px;
-  }
-
   .startup-detail {
     padding: 13px;
   }
@@ -2934,7 +2886,6 @@ input[type="checkbox"] {
 
   .top-metrics > div {
     padding: 5px 8px;
-    border-radius: 7px;
   }
 
   .startup-actions {
