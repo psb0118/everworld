@@ -120,6 +120,14 @@ import {
   type RecoveryTip,
   type RegionId,
 } from "./simulation";
+import {
+  getFranchiseTerminationConfirmation,
+  getManagerDismissalConfirmation,
+  getMenuRemovalConfirmation,
+  getNewGameConfirmation,
+  getStaffDismissalConfirmation,
+  type ConfirmationCopy,
+} from "./feedback";
 import { clearSave, loadSave, writeSave, type SaveLoadResult } from "./save";
 import { buildStoreSceneModel, createStoreScene, type StoreSceneController } from "./storeScene";
 import { SCREEN_TABS, getScreenForTargetId, resolveInitialScreen, type ScreenId } from "./uiScreens";
@@ -358,7 +366,7 @@ app.innerHTML = `
             ${INGREDIENTS.map((definition) => `<label class="recipe-pick"><span>${definition.name}</span><input type="number" min="0" max="${MENU_DEVELOPMENT.maxRecipeQuantity}" step="1" value="0" data-recipe-ingredient="${definition.id}" aria-label="${definition.name} 수량"></label>`).join("")}
           </div>
           <div class="develop-foot"><small id="newMenuCost" class="hint">예상 원가 0원</small><button id="developMenu" class="buy-button">메뉴 개발</button></div>
-          <p id="menuNotice" class="hint notice" role="status"></p>
+          <p id="menuNotice" class="hint notice" role="status" aria-live="polite"></p>
         </div>
         <div class="expiry-block">
           <div class="control-label"><span>임박 재료 대응</span><strong>오늘·내일 만료 대상</strong></div>
@@ -452,6 +460,16 @@ app.innerHTML = `
     <p id="actionNotice" class="action-notice" role="status" aria-live="polite"></p>
   </div>
   <footer class="footer">장사왕 · 사업 경영 시뮬레이션 · v0.1.3</footer>
+  <dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <form method="dialog" class="confirm-card">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmMessage"></p>
+      <div class="confirm-actions">
+        <button type="submit" value="cancel" id="confirmCancel" class="confirm-cancel" autofocus>취소</button>
+        <button type="submit" value="confirm" id="confirmConfirm" class="confirm-confirm">확인</button>
+      </div>
+    </form>
+  </dialog>
 `;
 
 const $ = <T extends HTMLElement>(selector: string): T => {
@@ -991,7 +1009,7 @@ function renderFranchisePanel(): string {
     return `
       <div class="hq-card">
         <p class="hint">프랜차이즈 설립비 ${money(FRANCHISE_POLICY.openingCost)} · 열면 매일 로열티를 받아요.</p>
-        <button class="buy-button" data-establish-franchise ${state.headquarters.established ? "" : "disabled"}>프랜차이즈 설립 · ${money(FRANCHISE_POLICY.openingCost)}</button>
+        <button class="buy-button" data-establish-franchise ${state.headquarters.established ? "" : "disabled"} title="${state.headquarters.established ? "" : "본사를 먼저 설립해야 해요."}">프랜차이즈 설립 · ${money(FRANCHISE_POLICY.openingCost)}</button>
         <small>${state.headquarters.established ? "가맹점을 모집하면 가맹비와 매일 로열티를 받아요." : "본사를 먼저 설립해야 프랜차이즈를 열 수 있어요."}</small>
       </div>
     `;
@@ -1008,7 +1026,7 @@ function renderFranchisePanel(): string {
           <div class="branch-top"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(district?.name ?? item.districtId)} · ${item.joinedOn}일차 가입</span></div>
           <small>만족도 ${item.satisfaction.toFixed(1)} / 100 · 하루 예상 매출 ${money(expectedRevenue)} · 예상 로열티 ${money(expectedRoyalty)}</small>
           <small>누적 로열티 ${money(item.totalRoyalties)} · 최근 로열티 ${money(item.lastRoyalty)}</small>
-          <button class="menu-delete" data-terminate-franchisee="${item.id}">계약 해지</button>
+          <button class="menu-delete" data-terminate-franchisee="${item.id}" aria-label="${escapeHtml(item.name)} 계약 해지">계약 해지</button>
         </article>
       `;
     })
@@ -1023,16 +1041,16 @@ function renderFranchisePanel(): string {
       <div class="franchise-rate">
         <span><b>로열티 비율</b><small>${Math.round(FRANCHISE_POLICY.minRoyaltyRate * 100)}~${Math.round(FRANCHISE_POLICY.maxRoyaltyRate * 100)}%</small></span>
         <span>
-          <button data-royalty-delta="-0.01" ${franchise.royaltyRate <= FRANCHISE_POLICY.minRoyaltyRate ? "disabled" : ""}>−</button>
+          <button type="button" data-royalty-delta="-0.01" aria-label="로열티 비율 낮추기" title="${franchise.royaltyRate <= FRANCHISE_POLICY.minRoyaltyRate ? `최소 ${Math.round(FRANCHISE_POLICY.minRoyaltyRate * 100)}%예요.` : ""}" ${franchise.royaltyRate <= FRANCHISE_POLICY.minRoyaltyRate ? "disabled" : ""}>−</button>
           <strong>${ratePercent}%</strong>
-          <button data-royalty-delta="0.01" ${franchise.royaltyRate >= FRANCHISE_POLICY.maxRoyaltyRate ? "disabled" : ""}>+</button>
+          <button type="button" data-royalty-delta="0.01" aria-label="로열티 비율 높이기" title="${franchise.royaltyRate >= FRANCHISE_POLICY.maxRoyaltyRate ? `최대 ${Math.round(FRANCHISE_POLICY.maxRoyaltyRate * 100)}%예요.` : ""}" ${franchise.royaltyRate >= FRANCHISE_POLICY.maxRoyaltyRate ? "disabled" : ""}>+</button>
         </span>
       </div>
       <div class="franchise-open-row">
         <select id="franchiseDistrict" aria-label="가맹점 상권">
           ${DISTRICTS.map((district) => `<option value="${district.id}" ${district.id === STARTING_DISTRICT_ID ? "selected" : ""}>${escapeHtml(district.name)}</option>`).join("")}
         </select>
-        <button class="buy-button" data-recruit-franchisee ${canRecruit ? "" : "disabled"}>가맹점 모집 · ${money(FRANCHISE_POLICY.recruitingCost)}</button>
+        <button class="buy-button" data-recruit-franchisee ${canRecruit ? "" : "disabled"} title="${canRecruit ? "" : `가맹점은 최대 ${FRANCHISE_POLICY.maxFranchisees}곳까지 운영할 수 있어요.`}">가맹점 모집 · ${money(FRANCHISE_POLICY.recruitingCost)}</button>
       </div>
       <small class="hint">가맹비 ${money(FRANCHISE_POLICY.franchiseFee)} · 로열티 ${ratePercent}% · 만족도 ${FRANCHISE_POLICY.leaveThreshold} 미만이면 계약이 끝나요.</small>
       <small class="hint">누적 가맹비 수입 ${money(franchise.totalFees)} · 누적 모집비 ${money(franchise.totalRecruitingCosts)}</small>
@@ -1048,7 +1066,7 @@ function renderHqPanel(): string {
     return `
       <div class="hq-card">
         <p class="hint">본사 설립비 ${money(HEADQUARTERS_POLICY.openingCost)} · 2호점을 열면 세울 수 있어요.</p>
-        <button class="buy-button" data-establish-hq ${state.secondBranch ? "" : "disabled"}>본사 설립 · ${money(HEADQUARTERS_POLICY.openingCost)}</button>
+        <button class="buy-button" data-establish-hq ${state.secondBranch ? "" : "disabled"} title="${state.secondBranch ? "" : "2호점을 먼저 열어야 해요."}">본사 설립 · ${money(HEADQUARTERS_POLICY.openingCost)}</button>
         <small>${state.secondBranch ? "본사를 세우면 공동 구매와 물류 시설에 투자할 수 있어요." : "2호점을 먼저 열어야 본사를 세울 수 있어요."}</small>
       </div>
     `;
@@ -1064,7 +1082,7 @@ function renderHqPanel(): string {
     <div class="hq-card">
       <div class="branch-top"><strong>${escapeHtml(level.name)}</strong><span>본사 설립 완료</span></div>
       <small>${escapeHtml(level.description)}</small>
-      <button class="buy-button" data-upgrade-logistics ${next ? "" : "disabled"}>${next ? `${escapeHtml(next.name)} 투자 · ${money(next.upgradeCost)}` : "최고 단계"}</button>
+      <button class="buy-button" data-upgrade-logistics ${next ? "" : "disabled"} title="${next ? "" : "물류 시설이 이미 최고 단계예요."}">${next ? `${escapeHtml(next.name)} 투자 · ${money(next.upgradeCost)}` : "최고 단계"}</button>
     </div>
   `;
 }
@@ -1160,17 +1178,17 @@ function renderFacilities(store: BusinessState): string {
     <article class="facility-item">
       <div class="facility-top"><strong>${module.seatLabel} · ${seat.name}</strong><span>기본 ${seat.seats} · 하루 ${getSeatCapacity(store)}${module.customerUnit}</span></div>
       <small>${withJosa(module.seatLabel, "이", "가")} 많을수록 하루 ${module.customerLabel} 한도가 늘어요.</small>
-      <button class="buy-button" data-upgrade-facility="seat" ${nextSeat ? "" : "disabled"}>${nextSeat ? `${nextSeat.name} · ${money(nextSeat.upgradeCost)}` : "최고 단계"}</button>
+      <button class="buy-button" data-upgrade-facility="seat" ${nextSeat ? "" : "disabled"} title="${nextSeat ? "" : "이미 최고 단계예요."}">${nextSeat ? `${nextSeat.name} · ${money(nextSeat.upgradeCost)}` : "최고 단계"}</button>
     </article>
     <article class="facility-item">
       <div class="facility-top"><strong>${module.kitchenLabel} · ${kitchen.name}</strong><span>하루 ${getKitchenCapacity(store)}분</span></div>
       <small>${module.prepLabel} 처리 한도가 늘어요.</small>
-      <button class="buy-button" data-upgrade-facility="kitchen" ${nextKitchen ? "" : "disabled"}>${nextKitchen ? `${nextKitchen.name} · ${money(nextKitchen.upgradeCost)}` : "최고 단계"}</button>
+      <button class="buy-button" data-upgrade-facility="kitchen" ${nextKitchen ? "" : "disabled"} title="${nextKitchen ? "" : "이미 최고 단계예요."}">${nextKitchen ? `${nextKitchen.name} · ${money(nextKitchen.upgradeCost)}` : "최고 단계"}</button>
     </article>
     <article class="facility-item">
       <div class="facility-top"><strong>${module.interiorLabel} · ${interior.name}</strong><span>${module.customerLabel} +${Math.round(interior.demandBonus * 100)}% · 리뷰 +${interior.reviewBonus.toFixed(1)}</span></div>
       <small>${module.customerLabel} 수요와 리뷰 평점이 높아져요.</small>
-      <button class="buy-button" data-upgrade-facility="interior" ${nextInterior ? "" : "disabled"}>${nextInterior ? `${nextInterior.name} · ${money(nextInterior.upgradeCost)}` : "최고 단계"}</button>
+      <button class="buy-button" data-upgrade-facility="interior" ${nextInterior ? "" : "disabled"} title="${nextInterior ? "" : "이미 최고 단계예요."}">${nextInterior ? `${nextInterior.name} · ${money(nextInterior.upgradeCost)}` : "최고 단계"}</button>
     </article>
   `;
 }
@@ -1183,7 +1201,7 @@ function renderDistricts(store: BusinessState): string {
       <article class="district-card ${current ? "current" : ""}">
         <div class="district-top">
           <strong>${name}${current ? '<span class="current-tag">현재</span>' : ""}</strong>
-          <button class="buy-button" data-move-district="${district.id}" ${current ? "disabled" : ""}>이전 ${money(DISTRICT_POLICY.movingCost)}</button>
+          <button class="buy-button" data-move-district="${district.id}" ${current ? "disabled" : ""} title="${current ? "지금 영업 중인 상권이에요." : ""}">${current ? "현재 상권" : `이전 ${money(DISTRICT_POLICY.movingCost)}`}</button>
         </div>
         <small>${escapeHtml(district.description)}</small>
         <small>유동 ${district.footTraffic.toFixed(2)}× · 소비력 ${district.spendingPower.toFixed(2)}× · 경쟁 ${district.competition.toFixed(2)}× · 임대 ${money(district.dailyRent)}</small>
@@ -1212,8 +1230,8 @@ function renderStaff(store: BusinessState): string {
             <small>급여 조정</small>
             <button data-staff-wage="${employee.id}" data-delta="${STAFF_POLICY.wageStep}" aria-label="${name} 급여 높이기">+</button>
           </span>
-          <button data-train-staff="${employee.id}" class="buy-button" ${employee.skill >= 100 ? "disabled" : ""}>교육 ${money(STAFF_POLICY.trainingCost)}</button>
-          <button data-dismiss-staff="${employee.id}" class="menu-delete">해고</button>
+          <button data-train-staff="${employee.id}" class="buy-button" ${employee.skill >= 100 ? "disabled" : ""} title="${employee.skill >= 100 ? "이미 최고 숙련도예요." : ""}">교육 ${money(STAFF_POLICY.trainingCost)}</button>
+          <button data-dismiss-staff="${employee.id}" class="menu-delete" aria-label="${name} 해고">해고</button>
         </div>
       </article>
     `;
@@ -1296,7 +1314,7 @@ function renderStoreTabs(): void {
       <span class="store-tab-label">본점</span>
       <small>${escapeHtml(state.businessName)} · ${escapeHtml(getDistrict(state).name)}</small>
     </button>
-    <button type="button" role="tab" class="store-tab ${current === "branch" ? "active" : ""}" data-store-tab="branch" aria-selected="${current === "branch"}" ${branch ? "" : "disabled"}>
+    <button type="button" role="tab" class="store-tab ${current === "branch" ? "active" : ""}" data-store-tab="branch" aria-selected="${current === "branch"}" ${branch ? "" : "disabled"} title="${branch ? "" : "2호점을 개설하면 이용할 수 있어요."}">
       <span class="store-tab-label">2호점</span>
       <small>${branch ? `${escapeHtml(branch.businessName)} · ${escapeHtml(getDistrict(branch).name)}` : "아직 문을 열지 않았어요"}</small>
     </button>
@@ -1314,7 +1332,9 @@ function renderQuickControls(store: BusinessState): void {
   } else {
     yesterdayHint.textContent = "하루 영업을 마치면 그날 설정이 저장돼요.";
   }
-  repeatButton.disabled = !snapshot || state.closedOn !== null;
+  const closed = state.closedOn !== null;
+  repeatButton.disabled = !snapshot || closed;
+  repeatButton.title = closed ? "폐업한 뒤에는 사용할 수 없어요." : !snapshot ? "하루 영업을 마치면 사용할 수 있어요." : "";
 
   const recommendations = getRecommendedOrders(store);
   const estimatedTotal = Math.round(recommendations.reduce((sum, item) => sum + item.estimatedCost, 0) * 100) / 100;
@@ -1326,12 +1346,22 @@ function renderQuickControls(store: BusinessState): void {
       .map((item) => `${getModuleIngredientName(store.businessType, item.ingredientId)} ${item.quantity}${getModuleIngredientUnit(store.businessType, item.ingredientId)}`)
       .join(" · ");
     costLabel.textContent = `예상 ${money(estimatedTotal)}`;
-    orderText.textContent = `${summary}${state.cash < estimatedTotal ? " · 보유 현금에 맞춰 일부만 주문돼요." : ""}`;
-    orderButton.disabled = state.cash <= 0 || state.closedOn !== null;
+    const cannotOrder = closed || state.cash <= 0;
+    const orderNote = closed
+      ? " · 폐업한 뒤에는 주문할 수 없어요."
+      : state.cash <= 0
+        ? " · 현금이 부족해 주문할 수 없어요."
+        : state.cash < estimatedTotal
+          ? " · 보유 현금에 맞춰 일부만 주문돼요."
+          : "";
+    orderText.textContent = `${summary}${orderNote}`;
+    orderButton.disabled = cannotOrder;
+    orderButton.title = closed ? "폐업한 뒤에는 주문할 수 없어요." : state.cash <= 0 ? "현금이 부족해 주문할 수 없어요." : "";
   } else {
     costLabel.textContent = "발주 불필요";
-    orderText.textContent = "지금 발주할 재료가 없어요.";
+    orderText.textContent = closed ? "폐업한 뒤에는 주문할 수 없어요." : "지금 발주할 재료가 없어요.";
     orderButton.disabled = true;
+    orderButton.title = closed ? "폐업한 뒤에는 주문할 수 없어요." : "지금 발주할 재료가 없어요.";
   }
 
   const activePreset = getActiveAutoOrderPreset(store);
@@ -1386,7 +1416,7 @@ function renderTodoPanel(goals: GoalProgress[], store: BusinessState): void {
         <strong>하루 영업 시작<span class="todo-state">할 일</span></strong>
         <small>영업을 마치면 결과와 목표 진행이 기록돼요.</small>
       </div>
-      <button type="button" class="buy-button todo-open-button" data-todo-open ${state.closedOn !== null ? "disabled" : ""}>영업 시작</button>
+      <button type="button" class="buy-button todo-open-button" data-todo-open ${state.closedOn !== null ? "disabled" : ""} title="${state.closedOn !== null ? "폐업한 뒤에는 영업할 수 없어요." : ""}">영업 시작</button>
     </article>
   `;
   $<HTMLDivElement>("#todoChecklist").innerHTML = rows + actionRow;
@@ -1523,13 +1553,27 @@ function render(options: { save?: boolean } = {}): void {
   $<HTMLButtonElement>("#hireService").textContent = `${serviceRole} 직원 채용 · ${money(getStaffRole("service").hiringCost)}`;
   $<HTMLButtonElement>("#hireKitchen").textContent = `${kitchenRole} 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}`;
   const staffFull = view.employees.length >= STAFF_POLICY.maxStaff;
+  const staffLimitReason = staffFull ? `직원은 최대 ${STAFF_POLICY.maxStaff}명까지 고용할 수 있어요.` : "";
   $<HTMLButtonElement>("#hireService").disabled = staffFull;
+  $<HTMLButtonElement>("#hireService").title = staffLimitReason;
   $<HTMLButtonElement>("#hireKitchen").disabled = staffFull;
+  $<HTMLButtonElement>("#hireKitchen").title = staffLimitReason;
   const autoActive = isAutoManageActive(view);
-  $<HTMLInputElement>("#discountExpiring").checked = view.discountExpiring || autoActive;
-  $<HTMLInputElement>("#discountExpiring").disabled = autoActive;
-  $<HTMLInputElement>("#emergencyMenuAdjust").checked = view.emergencyMenuAdjust || autoActive;
-  $<HTMLInputElement>("#emergencyMenuAdjust").disabled = autoActive;
+  const autoLockReason = autoActive ? "자동 운영 중에는 매니저가 대신 처리해요." : "";
+  const discountInput = $<HTMLInputElement>("#discountExpiring");
+  discountInput.checked = view.discountExpiring || autoActive;
+  discountInput.disabled = autoActive;
+  discountInput.title = autoLockReason;
+  const discountLabel = discountInput.closest("label");
+  discountLabel?.classList.toggle("is-disabled", autoActive);
+  discountLabel?.setAttribute("title", autoLockReason);
+  const emergencyInput = $<HTMLInputElement>("#emergencyMenuAdjust");
+  emergencyInput.checked = view.emergencyMenuAdjust || autoActive;
+  emergencyInput.disabled = autoActive;
+  emergencyInput.title = autoLockReason;
+  const emergencyLabel = emergencyInput.closest("label");
+  emergencyLabel?.classList.toggle("is-disabled", autoActive);
+  emergencyLabel?.setAttribute("title", autoLockReason);
   $("#managerValue").textContent = view.manager
     ? `${view.manager.name} · ${autoActive ? "자동 운영 중" : "자동 운영 꺼짐"}`
     : "미고용";
@@ -1541,7 +1585,9 @@ function render(options: { save?: boolean } = {}): void {
   $("#serviceValue").textContent = `${getServiceScore(view)} / 100`;
   $("#waitValue").textContent = `약 ${estimateWaitMinutes(view)}분`;
   $("#hygieneControlValue").textContent = `${view.hygiene.toFixed(1)} / 100`;
-  $<HTMLButtonElement>("#cleanStore").disabled = view.hygiene >= 100;
+  const cleanButton = $<HTMLButtonElement>("#cleanStore");
+  cleanButton.disabled = view.hygiene >= 100;
+  cleanButton.title = view.hygiene >= 100 ? "매장이 이미 깨끗해요." : "";
   const district = getDistrict(view);
   $("#districtName").textContent = district.name;
   $("#districtDescription").textContent = district.description;
@@ -1579,7 +1625,13 @@ function render(options: { save?: boolean } = {}): void {
   $("#actionCash").textContent = money(state.cash);
   $<HTMLSpanElement>("#actionStatus").textContent = health.label;
   $<HTMLSpanElement>("#actionStatus").className = `status-pill action-status risk-${health.level}`;
-  $<HTMLButtonElement>("#runDayAction").disabled = state.closedOn !== null;
+  const runDisabledReason = state.closedOn !== null ? "폐업한 뒤에는 영업할 수 없어요." : "";
+  const runDayButton = $<HTMLButtonElement>("#runDayAction");
+  runDayButton.disabled = state.closedOn !== null;
+  runDayButton.title = runDisabledReason;
+  const openBusinessButton = $<HTMLButtonElement>("#openBusiness");
+  openBusinessButton.disabled = state.closedOn !== null;
+  openBusinessButton.title = runDisabledReason;
   $("#goalBadge").textContent =
     completedGoalCount === goalProgress.length
       ? "모두 달성"
@@ -1677,8 +1729,36 @@ function showMessage(message: string): void {
     notice.classList.remove("visible");
     notice.textContent = "";
     actionMessageTimer = undefined;
-  }, 2_200);
+  }, 3_200);
 }
+
+function askConfirmation(copy: ConfirmationCopy): Promise<boolean> {
+  const dialog = $<HTMLDialogElement>("#confirmDialog");
+  const title = $<HTMLHeadingElement>("#confirmTitle");
+  const message = $<HTMLParagraphElement>("#confirmMessage");
+  const confirmButton = $<HTMLButtonElement>("#confirmConfirm");
+  const cancelButton = $<HTMLButtonElement>("#confirmCancel");
+  if (dialog.open) dialog.close("cancel");
+  title.textContent = copy.title;
+  message.textContent = copy.message;
+  confirmButton.textContent = copy.confirmLabel;
+  cancelButton.textContent = copy.cancelLabel;
+  return new Promise<boolean>((resolve) => {
+    const onClose = (): void => {
+      dialog.removeEventListener("close", onClose);
+      resolve(dialog.returnValue === "confirm");
+    };
+    dialog.addEventListener("close", onClose);
+    dialog.returnValue = "cancel";
+    dialog.showModal();
+    cancelButton.focus();
+  });
+}
+
+const confirmDialog = $<HTMLDialogElement>("#confirmDialog");
+confirmDialog.addEventListener("click", (event) => {
+  if (event.target === confirmDialog) confirmDialog.close("cancel");
+});
 
 let menuNoticeTimer: number | undefined;
 
@@ -1726,18 +1806,19 @@ $("#reportList").addEventListener(
   true,
 );
 
-$("#menuList").addEventListener("click", (event) => {
+$("#menuList").addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
   const removeButton = target.closest<HTMLButtonElement>("[data-remove-menu]");
   if (removeButton) {
     const menuId = removeButton.dataset.removeMenu;
     if (!menuId) return;
+    const menus = getViewedState().menus;
+    const menu = menus.find((item) => item.id === menuId);
+    if (!menu) return;
+    if (menus.length > 1 && !(await askConfirmation(getMenuRemovalConfirmation(menu.name)))) return;
     const result = mutateActiveStore((store) => removeMenu(store, menuId));
-    showMenuNotice(
-      result.removed ? "메뉴를 삭제했어요." : result.reason ?? "메뉴를 삭제할 수 없어요.",
-      !result.removed,
-    );
+    showMessage(result.removed ? "메뉴를 삭제했어요." : result.reason ?? "메뉴를 삭제할 수 없어요.");
     render();
     return;
   }
@@ -1942,7 +2023,7 @@ $("#regionPanel").addEventListener("click", (event) => {
   render();
 });
 
-$("#franchisePanel").addEventListener("click", (event) => {
+$("#franchisePanel").addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
   if (target.closest("[data-establish-franchise]")) {
@@ -1975,9 +2056,15 @@ $("#franchisePanel").addEventListener("click", (event) => {
   if (terminateButton) {
     const franchiseeId = terminateButton.dataset.terminateFranchisee;
     if (!franchiseeId) return;
+    const franchisee = state.franchise.franchisees.find((item) => item.id === franchiseeId);
+    if (franchisee && !(await askConfirmation(getFranchiseTerminationConfirmation(franchisee.name)))) return;
     const result = terminateFranchisee(state, franchiseeId);
     state = result.state;
-    if (!result.terminated) showMessage(result.reason ?? "가맹점 계약을 해지할 수 없어요.");
+    showMessage(
+      result.terminated
+        ? `${franchisee?.name ?? "가맹점"} 계약을 해지했어요.`
+        : result.reason ?? "가맹점 계약을 해지할 수 없어요.",
+    );
     render();
   }
 });
@@ -2012,18 +2099,24 @@ $("#branchPanel").addEventListener("click", (event) => {
   render();
 });
 
-$("#managerPanel").addEventListener("click", (event) => {
+$("#managerPanel").addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
   if (target.closest("[data-hire-manager]")) {
     const result = mutateActiveStore((store) => hireManager(store));
-    if (!result.hired) showMessage(result.reason ?? "매니저를 고용할 수 없어요.");
+    showMessage(result.hired ? `${MANAGER_POLICY.name} 매니저를 고용했어요.` : result.reason ?? "매니저를 고용할 수 없어요.");
     render();
     return;
   }
   if (target.closest("[data-dismiss-manager]")) {
+    const manager = getViewedState().manager;
+    if (!manager) {
+      showMessage("고용된 매니저가 없어요.");
+      return;
+    }
+    if (!(await askConfirmation(getManagerDismissalConfirmation(manager.name)))) return;
     const result = mutateActiveStore((store) => dismissManager(store));
-    if (!result.dismissed) showMessage(result.reason ?? "매니저를 해고할 수 없어요.");
+    showMessage(result.dismissed ? "매니저를 해고했어요." : result.reason ?? "매니저를 해고할 수 없어요.");
     render();
   }
 });
@@ -2032,17 +2125,23 @@ $("#managerPanel").addEventListener("change", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement) || !target.matches("[data-toggle-auto-manage]")) return;
   const result = mutateActiveStore((store) => setAutoManage(store, target.checked));
-  if (!result.updated) showMessage(result.reason ?? "자동 운영을 바꿀 수 없어요.");
+  showMessage(
+    result.updated
+      ? target.checked
+        ? "매장 자동 운영을 켰어요."
+        : "매장 자동 운영을 껐어요."
+      : result.reason ?? "자동 운영을 바꿀 수 없어요.",
+  );
   render();
 });
 
 $("#cleanStore").addEventListener("click", () => {
   const result = mutateActiveStore((store) => cleanStore(store));
-  if (!result.cleaned) showMessage(result.reason ?? "청소할 수 없어요.");
+  showMessage(result.cleaned ? "매장을 청소했어요." : result.reason ?? "청소할 수 없어요.");
   render();
 });
 
-$("#staffList").addEventListener("click", (event) => {
+$("#staffList").addEventListener("click", async (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
   const wageButton = target.closest<HTMLButtonElement>("[data-staff-wage]");
@@ -2059,8 +2158,9 @@ $("#staffList").addEventListener("click", (event) => {
   if (trainButton) {
     const employeeId = trainButton.dataset.trainStaff;
     if (!employeeId) return;
+    const employee = getViewedState().employees.find((item) => item.id === employeeId);
     const result = mutateActiveStore((store) => trainEmployee(store, employeeId));
-    if (!result.trained) showMessage(result.reason ?? "교육할 수 없어요.");
+    showMessage(result.trained ? `${employee?.name ?? "직원"} 교육을 마쳤어요.` : result.reason ?? "교육할 수 없어요.");
     render();
     return;
   }
@@ -2068,21 +2168,24 @@ $("#staffList").addEventListener("click", (event) => {
   if (dismissButton) {
     const employeeId = dismissButton.dataset.dismissStaff;
     if (!employeeId) return;
+    const employee = getViewedState().employees.find((item) => item.id === employeeId);
+    if (!employee) return;
+    if (!(await askConfirmation(getStaffDismissalConfirmation(employee.name, money(employee.dailyWage))))) return;
     const result = mutateActiveStore((store) => dismissEmployee(store, employeeId));
-    if (!result.dismissed) showMessage(result.reason ?? "해고할 수 없어요.");
+    showMessage(result.dismissed ? `${employee.name}님을 해고했어요.` : result.reason ?? "해고할 수 없어요.");
     render();
   }
 });
 
 $("#hireService").addEventListener("click", () => {
   const result = mutateActiveStore((store) => hireEmployee(store, "service"));
-  if (!result.employee) showMessage(result.reason ?? "채용할 수 없어요.");
+  showMessage(result.employee ? `${result.employee.name}님을 채용했어요.` : result.reason ?? "채용할 수 없어요.");
   render();
 });
 
 $("#hireKitchen").addEventListener("click", () => {
   const result = mutateActiveStore((store) => hireEmployee(store, "kitchen"));
-  if (!result.employee) showMessage(result.reason ?? "채용할 수 없어요.");
+  showMessage(result.employee ? `${result.employee.name}님을 채용했어요.` : result.reason ?? "채용할 수 없어요.");
   render();
 });
 
@@ -2185,6 +2288,7 @@ function renderStartup(): void {
   `;
   const startButton = $<HTMLButtonElement>("#startBusiness");
   startButton.disabled = !type.playable;
+  startButton.title = type.playable ? "" : "이 업종은 아직 준비 중이에요.";
   startButton.textContent = type.playable ? `${type.name} 창업 시작` : `${type.name} · 준비 중`;
   $("#startupNotice").textContent = type.playable
     ? "선택한 업종으로 바로 창업할 수 있어요."
@@ -2214,9 +2318,8 @@ $("#startBusiness").addEventListener("click", () => {
   render();
 });
 
-$("#newGame").addEventListener("click", () => {
-  if (!window.confirm("저장된 경영을 지우고 새 게임을 시작할까?")) return;
-  resetGame();
+$("#newGame").addEventListener("click", async () => {
+  if (await askConfirmation(getNewGameConfirmation())) resetGame();
 });
 
 $("#restartAfterClosure").addEventListener("click", resetGame);
@@ -2224,6 +2327,7 @@ $("#restartAfterClosure").addEventListener("click", resetGame);
 const stickyNav = document.querySelector<HTMLElement>(".section-nav");
 const screenElements = [...document.querySelectorAll<HTMLElement>(".screen")];
 const screenTabs = [...document.querySelectorAll<HTMLAnchorElement>("[data-screen-tab]")];
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function updateShellOffset(): void {
   if (!stickyNav) return;
@@ -2253,7 +2357,7 @@ function revealHashTarget(rawId: string): void {
   if (!target) return;
   window.requestAnimationFrame(() => {
     if (target.classList.contains("screen")) window.scrollTo({ top: 0, behavior: "instant" });
-    else target.scrollIntoView({ behavior: "smooth", block: "start" });
+    else target.scrollIntoView({ behavior: reducedMotionQuery.matches ? "auto" : "smooth", block: "start" });
   });
   if (id) window.history.replaceState(null, "", `#${id}`);
 }
@@ -2280,7 +2384,7 @@ function applyInitialLocation(): void {
   if (!target) return;
   window.requestAnimationFrame(() => {
     if (target.classList.contains("screen")) window.scrollTo({ top: 0, behavior: "instant" });
-    else target.scrollIntoView({ block: "start" });
+    else target.scrollIntoView({ behavior: reducedMotionQuery.matches ? "auto" : "smooth", block: "start" });
   });
 }
 
