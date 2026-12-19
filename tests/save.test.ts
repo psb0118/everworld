@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialState, runBusinessDay, type BusinessState } from "../src/simulation";
+import { createInitialState, placeSupplierOrder, runBusinessDay, type BusinessState } from "../src/simulation";
 import {
   SAVE_STORAGE_KEY,
   SAVE_VERSION,
@@ -85,6 +85,8 @@ describe("save data", () => {
 
   it("rejects empty, broken, and invalid save data", () => {
     const state = createInitialState("restaurant");
+    const supplierOrder = placeSupplierOrder(state, "rice", 1).order;
+    expect(supplierOrder).not.toBeNull();
     expect(parseSave(null)).toMatchObject({ ok: false, reason: "empty" });
     expect(parseSave("   ")).toMatchObject({ ok: false, reason: "empty" });
     expect(parseSave("{not json")).toMatchObject({ ok: false, reason: "invalid" });
@@ -182,6 +184,21 @@ describe("save data", () => {
         }),
       ),
     ).toMatchObject({ ok: false, reason: "invalid" });
+
+    if (supplierOrder) {
+      expect(
+        parseSave(
+          JSON.stringify({
+            version: SAVE_VERSION,
+            savedAt: "2026-12-19T01:00:00.000Z",
+            state: {
+              ...state,
+              supplierOrders: [{ ...supplierOrder, quantity: -1 }],
+            },
+          }),
+        ),
+      ).toMatchObject({ ok: false, reason: "invalid" });
+    }
   });
 
   it("migrates version 1 saves with cash risk defaults", () => {
