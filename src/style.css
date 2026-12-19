@@ -810,45 +810,53 @@ input[type="checkbox"] {
 
 /* ---------- 영업 일지 ---------- */
 .report-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 11px 2px;
+  display: grid;
+  gap: 10px;
+  padding: 14px 2px;
   border-top: 1px solid var(--line-soft);
 }
 
 .report-row:first-child {
   border-top: 0;
+  padding-top: 4px;
 }
 
-.report-row > div:first-child {
+.report-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.report-title {
   display: grid;
   gap: 3px;
   min-width: 0;
 }
 
-.report-row strong {
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.report-row > div > strong:first-child {
+.report-title > strong {
   font-family: var(--font-display);
   font-size: 18px;
   font-weight: 400;
   color: var(--ink);
 }
 
-.report-row small {
+.report-sales {
   font-size: 11.5px;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--muted);
 }
 
 .report-result {
   text-align: right;
   flex: none;
+}
+
+.report-result-label {
+  display: block;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--muted);
 }
 
 .report-result > strong {
@@ -862,6 +870,151 @@ input[type="checkbox"] {
 
 .report-result small {
   display: block;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.report-metrics > div {
+  min-width: 0;
+  padding: 7px 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+}
+
+.report-metrics dt {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.report-metrics dd {
+  margin: 2px 0 0;
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.report-details {
+  border-top: 1px dashed var(--line-soft);
+  padding-top: 8px;
+}
+
+.report-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.report-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.report-details > summary::after {
+  content: "+";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  background: var(--surface);
+  font-family: var(--font-num);
+  font-size: 13px;
+  line-height: 1;
+  color: var(--ink-2);
+}
+
+.report-details[open] > summary::after {
+  content: "−";
+}
+
+.report-details > summary small {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  text-align: right;
+}
+
+.report-detail-body {
+  display: grid;
+  gap: 12px;
+  padding: 10px 0 2px;
+}
+
+.report-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.report-detail-section {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.report-detail-section h3 {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.report-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.report-facts > div {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.report-facts dt {
+  color: var(--muted);
+}
+
+.report-facts dd {
+  margin: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.report-reviews {
+  display: grid;
+  gap: 4px;
+}
+
+.report-reviews .review-line {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 .positive {
@@ -1414,9 +1567,68 @@ input[type="checkbox"] {
   width: 150px;
 }
 
-.finance-flow {
-  gap: 4px;
+.finance-tables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   margin-top: 10px;
+}
+
+.finance-tables .finance-flow {
+  gap: 8px;
+  margin-top: 0;
+}
+
+.finance-table-wrap {
+  overflow-x: auto;
+}
+
+.finance-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.finance-table th,
+.finance-table td {
+  padding: 5px 4px;
+  border-top: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+
+.finance-table thead th {
+  padding-top: 0;
+  border-top: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: left;
+}
+
+.finance-table thead th:last-child {
+  text-align: right;
+}
+
+.finance-table tbody th {
+  font-weight: 500;
+  color: var(--muted);
+  text-align: left;
+}
+
+.finance-table td {
+  font-family: var(--font-num);
+  font-weight: 600;
+  color: var(--ink);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.finance-table tr.total th,
+.finance-table tr.total td {
+  border-top: 1px solid #cfd3e0;
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .franchise-toolbar {
@@ -2819,13 +3031,13 @@ input[type="checkbox"] {
     gap: 10px;
   }
 
-  .report-row {
-    flex-direction: column;
-    gap: 8px;
+  .report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .report-result {
-    text-align: left;
+  .report-detail-grid,
+  .finance-tables {
+    grid-template-columns: 1fr;
   }
 
   .recovery-item {

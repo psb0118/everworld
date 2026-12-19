@@ -133,6 +133,7 @@ let sceneCleanup: (() => void) | undefined;
 const expiryDiscountPercent = Math.round(EXPIRY_POLICY.discountRate * 100);
 const expandablePanelIds: readonly ExpansionFeatureId[] = ["branch", "hq", "franchise", "acquisition", "region"];
 const expandedPanels = new Set<ExpansionFeatureId>();
+const openReportDays = new Set<number>();
 type StoreTab = "main" | "branch";
 let activeStore: StoreTab = "main";
 
@@ -556,10 +557,99 @@ function renderSupplierOrders(store: BusinessState): string {
       " 결제 완료</small></div></article>";
   }).join("");
 }
+interface FinanceTableRow {
+  label: string;
+  value: string;
+  total?: boolean;
+  valueClass?: string;
+}
+
+interface ReportFact {
+  label: string;
+  value: string;
+  tone?: string;
+}
+
+function toneClass(value: number): string {
+  return value >= 0 ? "positive" : "negative";
+}
+
+function renderFinanceTable(
+  rows: readonly FinanceTableRow[],
+  labelHeader: string,
+  valueHeader: string,
+): string {
+  const body = rows
+    .map(
+      (row) =>
+        `<tr${row.total ? ' class="total"' : ""}><th scope="row">${row.label}</th><td${row.valueClass ? ` class="${row.valueClass}"` : ""}>${row.value}</td></tr>`,
+    )
+    .join("");
+  return `<div class="finance-table-wrap"><table class="finance-table"><thead><tr><th scope="col">${labelHeader}</th><th scope="col">${valueHeader}</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+function renderReportFacts(facts: readonly ReportFact[]): string {
+  const items = facts
+    .map(
+      (fact) =>
+        `<div><dt>${fact.label}</dt><dd${fact.tone ? ` class="${fact.tone}"` : ""}>${fact.value}</dd></div>`,
+    )
+    .join("");
+  return `<dl class="report-facts">${items}</dl>`;
+}
+
+function buildAccountingRows(
+  accounting: ReturnType<typeof getAccountingSummary>,
+  module: ReturnType<typeof getIndustryModule>,
+): FinanceTableRow[] {
+  return [
+    { label: module.revenueLabel, value: money(accounting.revenue) },
+    { label: module.materialCostLabel, value: money(accounting.materialCost) },
+    { label: module.laborCostLabel, value: money(accounting.laborCost) },
+    { label: "자회사 수익", value: money(accounting.subsidiaryIncome) },
+    { label: "지역·국가 시장 수익", value: money(accounting.regionalIncome) },
+    { label: "임대료", value: money(accounting.rent) },
+    { label: "공과금", value: money(accounting.utilities) },
+    {
+      label: "영업이익",
+      value: formatSignedMoney(accounting.operatingProfit),
+      total: true,
+      valueClass: toneClass(accounting.operatingProfit),
+    },
+    { label: "이자 비용", value: money(accounting.interestExpense) },
+    { label: "세금", value: money(accounting.tax) },
+    {
+      label: "순이익",
+      value: formatSignedMoney(accounting.netProfit),
+      total: true,
+      valueClass: toneClass(accounting.netProfit),
+    },
+  ];
+}
+
+function buildCashFlowRows(report: DailyReport): FinanceTableRow[] {
+  return [
+    {
+      label: "영업 현금 흐름",
+      value: formatSignedMoney(report.operatingCashFlow),
+      valueClass: toneClass(report.operatingCashFlow),
+    },
+    { label: "이자 비용", value: money(report.interestExpense) },
+    { label: "세금", value: money(report.tax) },
+    { label: "대출 상환", value: money(report.loanRepayment) },
+    {
+      label: "순현금 변화",
+      value: formatSignedMoney(report.netCashFlow),
+      total: true,
+      valueClass: toneClass(report.netCashFlow),
+    },
+  ];
+}
+
 function renderReport(report: DailyReport): string {
   const module = getIndustryModule(state.businessType);
   const sign = report.netProfit >= 0 ? "+" : "";
-  const resultClass = report.netProfit >= 0 ? "positive" : "negative";
+  const resultClass = toneClass(report.netProfit);
   const sales = report.menuSales.filter((sale) => sale.sold > 0)
     .map((sale) => `${escapeHtml(sale.menuName)} ${sale.sold}개`).join(" · ") || "판매 없음";
   const expiredCount = report.expiredIngredients.reduce((sum, item) => sum + item.quantity, 0);
@@ -569,57 +659,70 @@ function renderReport(report: DailyReport): string {
   const wasteLabel = expiredCount > 0
     ? `폐기 ${expiredCount}${expiredUnit} · 손실 ${money(report.expiredCost)}`
     : "폐기 없음";
-  const discountTotal = report.discountAmount;
   const adjustedCount = report.adjustedSales;
-  const responseLabel = [
-    discountTotal > 0 ? `임박 할인 ${money(discountTotal)}` : "",
-    adjustedCount > 0 ? `긴급 조정 판매 ${adjustedCount}개` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const kitchenLabel = `${module.kitchenLabel} ${report.kitchenMinutesUsed} / ${report.kitchenMinutesCapacity}분 ${module.prepLabel}${report.kitchenLimited ? " · 처리량 한도" : ""}`;
-  const experienceLabel = `위생 ${report.hygieneAfter.toFixed(1)} · 서비스 ${report.serviceScore} · 대기 ${report.waitMinutes}분 · 리뷰 ${report.reviewRating.toFixed(1)}/5`;
-  const brandLabel = `매장 등급 ${escapeHtml(report.storeGrade)} · 누적 리뷰 ${report.brandReviewCount}개 · 브랜드 평점 ${report.brandAverageRating.toFixed(1)}/5`;
-  const managerLabel = (report.managerActions ?? []).length
-    ? `매니저 자동 운영: ${report.managerActions.map(escapeHtml).join(" · ")}`
-    : "";
-  const branchLines = (report.branchResults ?? [])
-    .map(
-      (branch) =>
-        `<small class="branch-result">${escapeHtml(branch.branchName)} (${escapeHtml(branch.districtName)}) 손익 ${formatSignedMoney(branch.netProfit)} · 매출 ${money(branch.revenue)} · ${module.customerLabel} ${branch.customersServed}${module.customerUnit}</small>`,
-    )
-    .join("");
+  const responseFacts: ReportFact[] = [];
+  if (report.discountAmount > 0) {
+    responseFacts.push({ label: "임박 할인", value: money(report.discountAmount) });
+  }
+  if (adjustedCount > 0) {
+    responseFacts.push({ label: "긴급 조정 판매", value: `${adjustedCount}개` });
+  }
+  const managerActions = report.managerActions ?? [];
+  const accounting = getAccountingSummary(report);
+  const operationFacts: ReportFact[] = [
+    { label: "폐기", value: wasteLabel },
+    {
+      label: module.kitchenLabel,
+      value: `${report.kitchenMinutesUsed} / ${report.kitchenMinutesCapacity}분 ${module.prepLabel}${report.kitchenLimited ? " · 처리량 한도" : ""}`,
+    },
+    { label: "위생", value: `${report.hygieneAfter.toFixed(1)} / 100` },
+    { label: "서비스", value: `${report.serviceScore} / 100` },
+    { label: "예상 대기", value: `${report.waitMinutes}분` },
+    { label: "리뷰 평점", value: `${report.reviewRating.toFixed(1)} / 5` },
+    { label: "매장 등급", value: escapeHtml(report.storeGrade) },
+    { label: "누적 리뷰", value: `${report.brandReviewCount}개` },
+    { label: "브랜드 평점", value: `${report.brandAverageRating.toFixed(1)} / 5` },
+    ...responseFacts,
+  ];
+  const expansionFacts: ReportFact[] = [];
+  if (managerActions.length) {
+    expansionFacts.push({ label: "매니저 자동 운영", value: managerActions.map(escapeHtml).join(" · ") });
+  }
+  for (const branch of report.branchResults ?? []) {
+    expansionFacts.push({
+      label: `${escapeHtml(branch.branchName)} (${escapeHtml(branch.districtName)})`,
+      value: `손익 ${formatSignedMoney(branch.netProfit)} · 매출 ${money(branch.revenue)} · ${module.customerLabel} ${branch.customersServed}${module.customerUnit}`,
+    });
+  }
   const franchiseResults = report.franchiseResults ?? [];
   const royaltyIncome = report.royaltyIncome ?? 0;
   const leftCount = franchiseResults.filter((item) => item.left).length;
-  const franchiseLabel =
-    royaltyIncome > 0 || franchiseResults.length > 0
-      ? `프랜차이즈 로열티 ${formatSignedMoney(royaltyIncome)} · 가맹점 ${franchiseResults.length - leftCount}곳${leftCount > 0 ? ` · 계약 종료 ${leftCount}곳` : ""}`
-      : "";
+  if (royaltyIncome > 0 || franchiseResults.length > 0) {
+    expansionFacts.push({
+      label: "프랜차이즈",
+      value: `로열티 ${formatSignedMoney(royaltyIncome)} · 가맹점 ${franchiseResults.length - leftCount}곳${leftCount > 0 ? ` · 계약 종료 ${leftCount}곳` : ""}`,
+    });
+  }
   const subsidiaryResults = report.subsidiaryResults ?? [];
   const subsidiaryIncome = report.subsidiaryIncome ?? 0;
-  const subsidiaryLabel = subsidiaryResults.length
-    ? `자회사 수익 ${formatSignedMoney(subsidiaryIncome)} · ${subsidiaryResults
+  if (subsidiaryResults.length) {
+    expansionFacts.push({
+      label: "자회사",
+      value: `수익 ${formatSignedMoney(subsidiaryIncome)} · ${subsidiaryResults
         .map((result) => `${escapeHtml(result.name)} ${formatSignedMoney(result.profit)}`)
-        .join(" · ")}`
-    : "";
+        .join(" · ")}`,
+    });
+  }
   const regionalResults = report.regionalResults ?? [];
   const regionalIncome = report.regionalIncome ?? 0;
-  const regionalLabel = regionalResults.length
-    ? `지역·국가 시장 수익 ${formatSignedMoney(regionalIncome)} · ${regionalResults
+  if (regionalResults.length) {
+    expansionFacts.push({
+      label: "지역·국가 시장",
+      value: `수익 ${formatSignedMoney(regionalIncome)} · ${regionalResults
         .map((result) => `${escapeHtml(result.name)}(${escapeHtml(result.country)}) ${formatSignedMoney(result.profit)}`)
-        .join(" · ")}`
-    : "";
-  const financeLabel = `현금 흐름: 영업 ${formatSignedMoney(report.operatingCashFlow)} · 이자 ${money(report.interestExpense)} · 세금 ${money(report.tax)}${report.loanRepayment > 0 ? ` · 대출 상환 ${money(report.loanRepayment)}` : ""} · 순변화 ${formatSignedMoney(report.netCashFlow)}`;
-  const accounting = getAccountingSummary(report);
-  const subsidiaryAccountingLabel =
-    accounting.subsidiaryIncome !== 0 ? ` · 자회사 수익 ${money(accounting.subsidiaryIncome)}` : "";
-  const regionalAccountingLabel =
-    accounting.regionalIncome !== 0 ? ` · 지역·국가 시장 수익 ${money(accounting.regionalIncome)}` : "";
-  const accountingLabel = `공통 회계: ${module.revenueLabel} ${money(accounting.revenue)} · ${module.materialCostLabel} ${money(accounting.materialCost)} · ${module.laborCostLabel} ${money(accounting.laborCost)}${subsidiaryAccountingLabel}${regionalAccountingLabel} · 영업이익 ${formatSignedMoney(accounting.operatingProfit)} · 순이익 ${formatSignedMoney(accounting.netProfit)}`;
-  const reviewLines = report.reviews
-    .map((review) => `<small class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</small>`)
-    .join("");
+        .join(" · ")}`,
+    });
+  }
   const deliveryLabel = report.deliveredOrders.length
     ? report.deliveredOrders
         .map(
@@ -633,20 +736,56 @@ function renderReport(report: DailyReport): string {
         )
         .join(" · ")
     : "오늘 도착한 납품 없음";
+  expansionFacts.push({ label: "납품", value: deliveryLabel });
   const autoOrders = report.autoOrders ?? [];
-  const autoOrderLabel = autoOrders.length
-    ? autoOrders
-        .map((order) => {
-          const ingredientName = getModuleIngredientName(state.businessType, order.ingredientId);
-          const ingredientUnit = getModuleIngredientUnit(state.businessType, order.ingredientId);
-          return `${order.supplierName} ${ingredientName} ${order.quantity}${ingredientUnit} · ${order.arrivesOn}일차 도착${(order.delayDays ?? 0) > 0 ? ` (${order.delayDays}일 지연)` : ""}`;
-        })
-        .join(" · ")
-    : "";
+  if (autoOrders.length) {
+    const autoOrderLabel = autoOrders
+      .map((order) => {
+        const ingredientName = getModuleIngredientName(state.businessType, order.ingredientId);
+        const ingredientUnit = getModuleIngredientUnit(state.businessType, order.ingredientId);
+        return `${order.supplierName} ${ingredientName} ${order.quantity}${ingredientUnit} · ${order.arrivesOn}일차 도착${(order.delayDays ?? 0) > 0 ? ` (${order.delayDays}일 지연)` : ""}`;
+      })
+      .join(" · ");
+    expansionFacts.push({ label: "자동 발주", value: escapeHtml(autoOrderLabel) });
+  }
+  const reviewLines = report.reviews
+    .map((review) => `<p class="review-line">★ ${review.rating.toFixed(1)} · ${escapeHtml(review.comment)} — ${escapeHtml(review.author)}</p>`)
+    .join("");
+  const accountingRows = buildAccountingRows(accounting, module);
+  const cashRows = buildCashFlowRows(report);
+  const detailLabels = ["손익", "현금 흐름", "운영", "거래", ...(reviewLines ? ["리뷰"] : [])].join(" · ");
+  const reportOpen = openReportDays.has(report.day);
   return `
-    <article class="report-row">
-      <div><strong>제 ${report.day}일 영업</strong><small>${sales}</small><small>${module.customerLabel} ${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</small><small class="muted">${accountingLabel}</small><small class="muted">${wasteLabel}</small><small class="muted">${kitchenLabel}</small><small class="muted">${experienceLabel}</small><small class="muted">${brandLabel}</small>${managerLabel ? `<small class="muted">${managerLabel}</small>` : ""}${branchLines}${franchiseLabel ? `<small class="branch-result">${franchiseLabel}</small>` : ""}${subsidiaryLabel ? `<small class="branch-result">${subsidiaryLabel}</small>` : ""}${regionalLabel ? `<small class="branch-result">${regionalLabel}</small>` : ""}<small class="muted">${financeLabel}</small>${reviewLines}${responseLabel ? `<small class="muted">${responseLabel}</small>` : ""}<small class="muted">${deliveryLabel}</small>${autoOrderLabel ? `<small class="muted">자동 발주: ${escapeHtml(autoOrderLabel)}</small>` : ""}</div>
-      <div class="report-result"><strong class="${resultClass}">${sign}${money(report.netProfit)}</strong><small>${module.revenueLabel} ${money(report.revenue)}</small></div>
+    <article class="report-row" data-report-day="${report.day}">
+      <div class="report-head">
+        <div class="report-title">
+          <strong>제 ${report.day}일 영업</strong>
+          <small class="report-sales">${sales}</small>
+        </div>
+        <div class="report-result">
+          <span class="report-result-label">순이익</span>
+          <strong class="${resultClass}">${sign}${money(report.netProfit)}</strong>
+          <small>${module.revenueLabel} ${money(report.revenue)}</small>
+        </div>
+      </div>
+      <dl class="report-metrics">
+        <div><dt>${module.customerLabel}</dt><dd>${report.customersServed}${module.customerUnit} / 예상 ${report.customersWanted}${module.customerUnit}</dd></div>
+        <div><dt>영업이익</dt><dd class="${toneClass(accounting.operatingProfit)}">${formatSignedMoney(accounting.operatingProfit)}</dd></div>
+        <div><dt>현금 순변화</dt><dd class="${toneClass(report.netCashFlow)}">${formatSignedMoney(report.netCashFlow)}</dd></div>
+        <div><dt>리뷰 평점</dt><dd>${report.reviewRating.toFixed(1)} / 5</dd></div>
+      </dl>
+      <details class="report-details" data-report-details="${report.day}"${reportOpen ? " open" : ""}>
+        <summary><span>상세 보기</span><small>${detailLabels}</small></summary>
+        <div class="report-detail-body">
+          <div class="report-detail-grid">
+            <section class="report-detail-section"><h3>손익</h3>${renderFinanceTable(accountingRows, "항목", "금액")}</section>
+            <section class="report-detail-section"><h3>현금 흐름</h3>${renderFinanceTable(cashRows, "항목", "금액")}</section>
+          </div>
+          <section class="report-detail-section"><h3>운영</h3>${renderReportFacts(operationFacts)}</section>
+          <section class="report-detail-section"><h3>거래 · 확장</h3>${renderReportFacts(expansionFacts)}</section>
+          ${reviewLines ? `<section class="report-detail-section"><h3>리뷰 ${report.reviews.length}개</h3><div class="report-reviews">${reviewLines}</div></section>` : ""}
+        </div>
+      </details>
     </article>
   `;
 }
@@ -682,29 +821,11 @@ function renderFinancePanel(): string {
     `;
   const module = getIndustryModule(state.businessType);
   const accounting = latest ? getAccountingSummary(latest) : null;
-  const accountingRows = accounting
-    ? [
-        `<div class="branch-pl-row"><span>${module.revenueLabel}</span><strong>${money(accounting.revenue)}</strong></div>`,
-        `<div class="branch-pl-row"><span>${module.materialCostLabel}</span><strong>${money(accounting.materialCost)}</strong></div>`,
-        `<div class="branch-pl-row"><span>${module.laborCostLabel}</span><strong>${money(accounting.laborCost)}</strong></div>`,
-        `<div class="branch-pl-row"><span>자회사 수익</span><strong>${money(accounting.subsidiaryIncome)}</strong></div>`,
-        `<div class="branch-pl-row"><span>지역·국가 시장 수익</span><strong>${money(accounting.regionalIncome)}</strong></div>`,
-        `<div class="branch-pl-row"><span>임대료</span><strong>${money(accounting.rent)}</strong></div>`,
-        `<div class="branch-pl-row"><span>공과금</span><strong>${money(accounting.utilities)}</strong></div>`,
-        `<div class="branch-pl-row total"><span>영업이익</span><strong>${formatSignedMoney(accounting.operatingProfit)}</strong></div>`,
-        `<div class="branch-pl-row"><span>이자 비용</span><strong>${money(accounting.interestExpense)}</strong></div>`,
-        `<div class="branch-pl-row"><span>세금</span><strong>${money(accounting.tax)}</strong></div>`,
-        `<div class="branch-pl-row total"><span>순이익</span><strong>${formatSignedMoney(accounting.netProfit)}</strong></div>`,
-      ].join("")
+  const accountingTable = accounting
+    ? renderFinanceTable(buildAccountingRows(accounting, module), "손익 항목", "최근 영업")
     : '<p class="empty-state">하루 영업을 시작하면 공통 손익 계산이 기록돼.</p>';
-  const flowRows = latest
-    ? [
-        `<div class="branch-pl-row"><span>최근 영업 현금 흐름</span><strong>${formatSignedMoney(latest.operatingCashFlow)}</strong></div>`,
-        `<div class="branch-pl-row"><span>최근 이자 비용</span><strong>${money(latest.interestExpense)}</strong></div>`,
-        `<div class="branch-pl-row"><span>최근 세금</span><strong>${money(latest.tax)}</strong></div>`,
-        `<div class="branch-pl-row"><span>최근 대출 상환</span><strong>${money(latest.loanRepayment)}</strong></div>`,
-        `<div class="branch-pl-row total"><span>최근 순현금 변화</span><strong>${formatSignedMoney(latest.netCashFlow)}</strong></div>`,
-      ].join("")
+  const flowTable = latest
+    ? renderFinanceTable(buildCashFlowRows(latest), "현금 흐름 항목", "최근 영업")
     : '<p class="empty-state">하루 영업을 시작하면 현금 흐름이 기록돼.</p>';
   return `
     <div class="hq-summary">
@@ -716,13 +837,15 @@ function renderFinancePanel(): string {
       ${loanControls}
       <small class="hint">누적 대출 ${money(finance.totalBorrowed)} · 누적 상환 ${money(finance.totalRepaid)}</small>
     </div>
-    <div class="hq-card finance-flow">
-      <div class="branch-top"><strong>공통 손익 계산</strong><span>${escapeHtml(module.operationName)} · 최근 본점 영업</span></div>
-      ${accountingRows}
-    </div>
-    <div class="hq-card finance-flow">
-      <div class="branch-top"><strong>현금 흐름</strong><span>본점 최근 영업 기준</span></div>
-      ${flowRows}
+    <div class="finance-tables">
+      <section class="hq-card finance-flow">
+        <div class="branch-top"><strong>공통 손익 계산</strong><span>${escapeHtml(module.operationName)} · 최근 본점 영업</span></div>
+        ${accountingTable}
+      </section>
+      <section class="hq-card finance-flow">
+        <div class="branch-top"><strong>현금 흐름</strong><span>본점 최근 영업 기준</span></div>
+        ${flowTable}
+      </section>
     </div>
   `;
 }
@@ -1284,6 +1407,7 @@ function resetGame(): void {
   selectedBusinessType = "restaurant";
   activeStore = "main";
   expandedPanels.clear();
+  openReportDays.clear();
   state = createInitialState();
   $("#startupScreen").classList.remove("hidden");
   $("#closureScreen").classList.add("hidden");
@@ -1587,6 +1711,19 @@ function updateMenuCostPreview(): void {
   const label = document.querySelector("#newMenuCost");
   if (label) label.textContent = `예상 원가 ${money(cost)} · ${getIndustryModule(state.businessType).prepLabel} ${calculateCookMinutes(recipe)}분`;
 }
+
+$("#reportList").addEventListener(
+  "toggle",
+  (event) => {
+    const details = event.target;
+    if (!(details instanceof HTMLDetailsElement) || !details.dataset.reportDetails) return;
+    const day = Number(details.dataset.reportDetails);
+    if (!Number.isFinite(day)) return;
+    if (details.open) openReportDays.add(day);
+    else openReportDays.delete(day);
+  },
+  true,
+);
 
 $("#menuList").addEventListener("click", (event) => {
   const target = event.target;
