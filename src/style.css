@@ -3086,12 +3086,14 @@ input[type="checkbox"]:disabled {
 /* ---------- 확인 다이얼로그 ---------- */
 .confirm-dialog {
   width: min(420px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
   padding: 0;
   border: 2px solid var(--ink);
   border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 6px 0 var(--ink);
+  overflow: auto;
 }
 
 .confirm-dialog::backdrop {
@@ -3551,6 +3553,14 @@ input[type="checkbox"]:disabled {
 
   .report-card {
     padding: 8px 0 0;
+  }
+
+  .action-notice {
+    max-width: calc(100vw - 24px);
+  }
+
+  .confirm-dialog {
+    width: calc(100% - 24px);
   }
 
   .scene-heading,
