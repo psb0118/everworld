@@ -3478,6 +3478,28 @@ input[type="checkbox"] {
   }
 }
 
+.rules-more {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.rules-more summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.rules-more ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
 @media (max-width: 480px) {
   .startup-screen {
     padding: 12px;

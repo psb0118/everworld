@@ -1907,7 +1907,10 @@ describe("cafe, convenience, mart, hotel, and factory operation modules", () => 
     expect(getIndustryModule("cafe").products.map((product) => product.name)).not.toEqual(
       getIndustryModule("restaurant").products.map((product) => product.name),
     );
-    expect(getIndustryModule("cafe").summary).not.toBe(getIndustryModule("factory").summary);
+    expect(getIndustryModule("cafe").introDescription).not.toBe(getIndustryModule("factory").introDescription);
+    for (const type of BUSINESS_TYPES) {
+      expect(getIndustryModule(type.id).operationName).not.toContain("모듈");
+    }
   });
 
   it("starts each non-restaurant industry with its module products and material names", () => {

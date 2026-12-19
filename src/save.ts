@@ -519,34 +519,34 @@ export function migrateSaveData(
 
 export function parseSave(raw: string | null): SaveLoadResult {
   if (raw === null || raw.trim() === "") {
-    return { ok: false, reason: "empty", message: "저장된 게임이 없습니다." };
+    return { ok: false, reason: "empty", message: "저장된 게임이 없어요." };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { ok: false, reason: "invalid", message: "저장 데이터가 손상되었습니다." };
+    return { ok: false, reason: "invalid", message: "저장 데이터가 손상됐어요." };
   }
   if (!isRecord(parsed)) {
-    return { ok: false, reason: "invalid", message: "저장 데이터 형식이 올바르지 않습니다." };
+    return { ok: false, reason: "invalid", message: "저장 데이터 형식이 올바르지 않아요." };
   }
   const version = parsed.version;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
-    return { ok: false, reason: "invalid", message: "저장 데이터 버전이 올바르지 않습니다." };
+    return { ok: false, reason: "invalid", message: "저장 데이터 버전이 올바르지 않아요." };
   }
   if (version > SAVE_VERSION) {
     return {
       ok: false,
       reason: "newer-version",
-      message: "더 새로운 버전에서 만든 저장 데이터라 불러올 수 없습니다.",
+      message: "더 새로운 버전에서 만든 저장 데이터라 불러올 수 없어요.",
     };
   }
   const migrated = migrateSaveData(parsed);
   if (!migrated) {
-    return { ok: false, reason: "invalid", message: "저장 데이터를 현재 버전으로 바꿀 수 없습니다." };
+    return { ok: false, reason: "invalid", message: "저장 데이터를 현재 버전으로 바꿀 수 없어요." };
   }
   if (!isString(migrated.savedAt) || !isBusinessState(migrated.state)) {
-    return { ok: false, reason: "invalid", message: "저장 데이터 내용이 올바르지 않습니다." };
+    return { ok: false, reason: "invalid", message: "저장 데이터 내용이 올바르지 않아요." };
   }
   return { ok: true, state: migrated.state, savedAt: migrated.savedAt };
 }
@@ -556,7 +556,7 @@ export function loadSave(storage: SaveStorage): SaveLoadResult {
   try {
     raw = storage.getItem(SAVE_STORAGE_KEY);
   } catch {
-    return { ok: false, reason: "unreadable", message: "브라우저 저장소를 읽을 수 없습니다." };
+    return { ok: false, reason: "unreadable", message: "브라우저 저장소를 읽을 수 없어요." };
   }
   return parseSave(raw);
 }
@@ -567,13 +567,13 @@ export function writeSave(
   savedAt: string = new Date().toISOString(),
 ): SaveWriteResult {
   if (!isBusinessState(state)) {
-    return { ok: false, message: "저장할 수 없는 게임 상태입니다." };
+    return { ok: false, message: "저장할 수 없는 게임 상태예요." };
   }
   try {
     storage.setItem(SAVE_STORAGE_KEY, serializeSave(state, savedAt));
     return { ok: true, savedAt };
   } catch {
-    return { ok: false, message: "브라우저 저장소에 저장하지 못했습니다." };
+    return { ok: false, message: "브라우저 저장소에 저장하지 못했어요." };
   }
 }
 

@@ -61,7 +61,6 @@ export interface IndustryProductTemplate {
 export interface IndustryModuleDefinition {
   businessType: BusinessTypeId;
   operationName: string;
-  summary: string;
   demandMultiplier: number;
   competitorPriceMultiplier: number;
   utilitiesMultiplier: number;
@@ -624,7 +623,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     id: "restaurant",
     name: "음식점",
     tagline: "메뉴·재료·주방을 직접 운영하는 기본 업종",
-    description: "메뉴 가격과 재료, 직원, 시설, 상권을 관리하며 단골 식당을 키워.",
+    description: "메뉴 가격과 재료, 직원, 시설, 상권을 관리하며 단골 식당을 키워요.",
     defaultName: "우리 식당",
     startingCash: ECONOMY.startingCash,
     startingReputation: 50,
@@ -636,7 +635,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     id: "cafe",
     name: "카페",
     tagline: "커피와 디저트를 파는 감성 매장",
-    description: "대학가에서 음료와 디저트를 팔며 젊은 손님을 모아.",
+    description: "대학가에서 음료와 디저트를 팔며 젊은 손님을 모아요.",
     defaultName: "우리 카페",
     startingCash: 20_000,
     startingReputation: 50,
@@ -648,7 +647,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     id: "convenience",
     name: "편의점",
     tagline: "24시간 생활 밀착형 매장",
-    description: "역세권에서 간편식과 생필품을 빠르게 회전시키는 매장을 운영해.",
+    description: "역세권에서 간편식과 생필품을 빠르게 회전시키는 매장을 운영해요.",
     defaultName: "우리 편의점",
     startingCash: 20_000,
     startingReputation: 48,
@@ -660,7 +659,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     id: "mart",
     name: "마트",
     tagline: "신선 식품과 생활용품을 함께 파는 동네 마트",
-    description: "골목 상권에서 신선 식품과 생활용품을 넓은 진열대로 판매해.",
+    description: "골목 상권에서 신선 식품과 생활용품을 넓은 진열대로 팔아요.",
     defaultName: "우리 마트",
     startingCash: 18_000,
     startingReputation: 46,
@@ -672,7 +671,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     id: "hotel",
     name: "호텔",
     tagline: "객실과 서비스를 제공하는 숙박 업종",
-    description: "번화가에서 객실 예약과 서비스 품질을 관리하며 숙박 매출을 만들어.",
+    description: "번화가에서 객실 예약과 서비스 품질을 관리하며 숙박 매출을 만들어요.",
     defaultName: "우리 호텔",
     startingCash: 28_000,
     startingReputation: 56,
@@ -684,7 +683,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeDefinition[] = [
     id: "factory",
     name: "공장",
     tagline: "원자재를 사서 제품을 만들어 납품하는 제조 업종",
-    description: "원자재 구매와 생산 설비, 납품 계약을 관리하며 제조 이익을 만들어.",
+    description: "원자재 구매와 생산 설비, 납품 계약을 관리하며 제조 이익을 만들어요.",
     defaultName: "우리 공장",
     startingCash: 19_000,
     startingReputation: 44,
@@ -759,7 +758,7 @@ export const LOGISTICS_LEVELS: readonly LogisticsLevel[] = [
     purchaseDiscount: 0,
     capacityBonus: 0,
     deliverySpeedup: 0,
-    description: "본사는 세웠지만 아직 물류 투자가 없어.",
+    description: "본사는 세웠지만 아직 물류 투자가 없어요.",
   },
   {
     level: 1,
@@ -768,7 +767,7 @@ export const LOGISTICS_LEVELS: readonly LogisticsLevel[] = [
     purchaseDiscount: 0.1,
     capacityBonus: 0.2,
     deliverySpeedup: 0,
-    description: "두 매장의 재료를 함께 구매해 구매 비용이 10% 줄고 창고 한도가 20% 늘어.",
+    description: "두 매장의 재료를 함께 구매해 비용이 10% 줄고 창고 한도가 20% 늘어나요.",
   },
   {
     level: 2,
@@ -777,7 +776,7 @@ export const LOGISTICS_LEVELS: readonly LogisticsLevel[] = [
     purchaseDiscount: 0.15,
     capacityBonus: 0.35,
     deliverySpeedup: 1,
-    description: "구매 비용이 15% 줄고 창고 한도가 35% 늘며, 모든 공급업체 납품이 하루 빨라져.",
+    description: "구매 비용이 15% 줄고 창고 한도가 35% 늘며, 모든 납품이 하루 빨라져요.",
   },
 ] as const;
 
@@ -827,7 +826,7 @@ export const ACQUISITION_TARGETS: readonly AcquisitionTargetDefinition[] = [
     id: "cafe-chain",
     name: "모닝빈 카페",
     businessType: "cafe",
-    description: "대학가에서 인기 있는 카페 체인. 안정적인 음료와 디저트 매출을 낸다.",
+    description: "대학가에서 인기 있는 카페 체인으로, 음료와 디저트 매출이 안정적이에요.",
     askingPrice: 6_000,
     baseDailyRevenue: 620,
     baseDailyProfit: 150,
@@ -837,7 +836,7 @@ export const ACQUISITION_TARGETS: readonly AcquisitionTargetDefinition[] = [
     id: "convenience-chain",
     name: "올데이 편의점",
     businessType: "convenience",
-    description: "역세권 중심의 편의점 사업자. 높은 회전율로 매일 꾸준한 수익을 낸다.",
+    description: "역세권 중심 편의점 사업자로, 높은 회전율로 매일 꾸준한 수익을 내요.",
     askingPrice: 8_500,
     baseDailyRevenue: 720,
     baseDailyProfit: 170,
@@ -847,7 +846,7 @@ export const ACQUISITION_TARGETS: readonly AcquisitionTargetDefinition[] = [
     id: "mart-chain",
     name: "한가득 마트",
     businessType: "mart",
-    description: "주택가 골목을 기반으로 한 동네 마트. 신선 식품과 생활용품을 판매한다.",
+    description: "주택가 골목의 동네 마트로, 신선 식품과 생활용품을 팔아요.",
     askingPrice: 11_000,
     baseDailyRevenue: 860,
     baseDailyProfit: 230,
@@ -857,7 +856,7 @@ export const ACQUISITION_TARGETS: readonly AcquisitionTargetDefinition[] = [
     id: "factory-chain",
     name: "정밀 공장",
     businessType: "factory",
-    description: "부품을 생산해 여러 거래처에 납품하는 제조 회사. 납품 이익이 크다.",
+    description: "부품을 여러 거래처에 납품하는 제조 회사로, 납품 이익이 커요.",
     askingPrice: 15_000,
     baseDailyRevenue: 780,
     baseDailyProfit: 250,
@@ -867,7 +866,7 @@ export const ACQUISITION_TARGETS: readonly AcquisitionTargetDefinition[] = [
     id: "hotel-chain",
     name: "루나 호텔",
     businessType: "hotel",
-    description: "번화가의 중형 호텔. 객실 매출과 서비스 수익이 높다.",
+    description: "번화가의 중형 호텔로, 객실 매출과 서비스 수익이 높아요.",
     askingPrice: 18_000,
     baseDailyRevenue: 1_150,
     baseDailyProfit: 340,
@@ -894,7 +893,7 @@ export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
     name: "중앙도시",
     country: "대한민국",
     domestic: true,
-    description: "본사가 있는 국가의 중심 도시. 안정적인 수요와 낮은 진출 비용이 장점이다.",
+    description: "본사가 있는 국가의 중심 도시로, 안정적인 수요와 낮은 진출 비용이 장점이에요.",
     entryCost: 1_500,
     baseDailyRevenue: 380,
     costRate: 0.58,
@@ -908,7 +907,7 @@ export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
     name: "항만지역",
     country: "대한민국",
     domestic: true,
-    description: "물류가 활발한 항만 도시. 유통 수요가 꾸준하고 물류 거점으로 좋다.",
+    description: "물류가 활발한 항만 도시로, 유통 수요가 꾸준하고 물류 거점으로 좋아요.",
     entryCost: 2_200,
     baseDailyRevenue: 460,
     costRate: 0.6,
@@ -922,7 +921,7 @@ export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
     name: "산업지역",
     country: "대한민국",
     domestic: true,
-    description: "공장과 기업이 모인 산업 도시. 경기 변화에 민감하지만 매출 규모가 크다.",
+    description: "공장과 기업이 모인 산업 도시로, 경기 변화에 민감하지만 매출 규모가 커요.",
     entryCost: 2_800,
     baseDailyRevenue: 540,
     costRate: 0.64,
@@ -936,7 +935,7 @@ export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
     name: "노바 자유시장",
     country: "노바랜드",
     domestic: false,
-    description: "수입 관세가 낮은 해외 자유시장. 새로운 손님층을 만날 수 있다.",
+    description: "수입 관세가 낮은 해외 자유시장으로, 새로운 손님층을 만날 수 있어요.",
     entryCost: 4_200,
     baseDailyRevenue: 680,
     costRate: 0.62,
@@ -950,7 +949,7 @@ export const MARKET_REGIONS: readonly RegionMarketDefinition[] = [
     name: "솔라 대도시",
     country: "솔라리아",
     domestic: false,
-    description: "소비 수준이 높은 해외 대도시. 매출은 크지만 관세와 운영 비용이 높다.",
+    description: "소비 수준이 높은 해외 대도시로, 매출은 크지만 관세와 운영 비용이 높아요.",
     entryCost: 6_000,
     baseDailyRevenue: 860,
     costRate: 0.65,
@@ -1009,7 +1008,7 @@ export const DISTRICTS: readonly DistrictDefinition[] = [
   {
     id: "alley",
     name: "주택가 골목",
-    description: "임대료가 싸고 경쟁이 적지만 유동 인구가 적어.",
+    description: "임대료가 싸고 경쟁이 적지만 유동 인구가 적어요.",
     footTraffic: 0.78,
     spendingPower: 0.9,
     competition: 0.8,
@@ -1018,7 +1017,7 @@ export const DISTRICTS: readonly DistrictDefinition[] = [
   {
     id: "station",
     name: "역세권 상권",
-    description: "유동 인구와 임대료가 무난한 기본 상권이야.",
+    description: "유동 인구와 임대료가 무난한 기본 상권이에요.",
     footTraffic: 1,
     spendingPower: 1,
     competition: 1,
@@ -1027,7 +1026,7 @@ export const DISTRICTS: readonly DistrictDefinition[] = [
   {
     id: "university",
     name: "대학가 상권",
-    description: "젊은 손님이 많고 경쟁이 세지만 임대료가 조금 비싸.",
+    description: "젊은 손님이 많고 경쟁이 세지만 임대료가 조금 비싸요.",
     footTraffic: 1.18,
     spendingPower: 1.08,
     competition: 1.12,
@@ -1036,7 +1035,7 @@ export const DISTRICTS: readonly DistrictDefinition[] = [
   {
     id: "downtown",
     name: "번화가 중심가",
-    description: "유동 인구와 소비력이 가장 크지만 임대료와 경쟁도 가장 세.",
+    description: "유동 인구와 소비력이 가장 크지만 임대료와 경쟁도 가장 세요.",
     footTraffic: 1.32,
     spendingPower: 1.25,
     competition: 1.3,
@@ -1110,8 +1109,7 @@ export const STARTING_MENUS: readonly MenuItem[] = [
 export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> = {
   restaurant: {
     businessType: "restaurant",
-    operationName: "음식점 운영 모듈",
-    summary: "메뉴와 식재료, 주방 처리량을 관리해.",
+    operationName: "음식점 운영",
     revenueLabel: "매출",
     materialCostLabel: "재료비",
     laborCostLabel: "인건비",
@@ -1128,7 +1126,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
         "대체로 만족했지만 조금 더 빨랐으면 좋겠어요.",
         "가격에 비해 괜찮은 한 끼였어요.",
       ],
-      negative: ["대기가 길어서 아쉬웠어요.", "매장이 조금 지저분했어요.", "응대가 느려서 아쉬웠습니다."],
+      negative: ["대기가 길어서 아쉬웠어요.", "매장이 조금 지저분했어요.", "응대가 느려서 아쉬웠어요."],
     },
     demandMultiplier: 1,
     competitorPriceMultiplier: 1,
@@ -1147,7 +1145,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     customerLabel: "손님",
     customerUnit: "명",
     introTitle: "작은 식당에서 시작하기",
-    introDescription: "메뉴와 재료를 관리하며 단골을 만들어 봐.",
+    introDescription: "메뉴와 재료를 관리하며 단골을 만들어 보세요.",
     seatLabel: "좌석",
     kitchenLabel: "주방",
     interiorLabel: "인테리어",
@@ -1163,8 +1161,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
   },
   cafe: {
     businessType: "cafe",
-    operationName: "카페 운영 모듈",
-    summary: "커피와 디저트 품목, 원두·우유 등 원재료를 관리해.",
+    operationName: "카페 운영",
     revenueLabel: "음료·디저트 매출",
     materialCostLabel: "원재료비",
     laborCostLabel: "인건비",
@@ -1192,7 +1189,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     customerLabel: "손님",
     customerUnit: "명",
     introTitle: "작은 카페에서 시작하기",
-    introDescription: "음료와 디저트를 관리하며 단골 손님을 만들어 봐.",
+    introDescription: "음료와 디저트를 관리하며 단골 손님을 모아 보세요.",
     seatLabel: "테이블",
     kitchenLabel: "바 설비",
     interiorLabel: "인테리어",
@@ -1242,8 +1239,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
   },
   convenience: {
     businessType: "convenience",
-    operationName: "편의점 운영 모듈",
-    summary: "간편식과 음료, 생활용품의 빠른 회전을 관리해.",
+    operationName: "편의점 운영",
     revenueLabel: "상품 매출",
     materialCostLabel: "매입 원가",
     laborCostLabel: "인건비",
@@ -1271,7 +1267,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     customerLabel: "손님",
     customerUnit: "명",
     introTitle: "동네 편의점 시작하기",
-    introDescription: "간편식과 생활용품의 빠른 회전을 관리해.",
+    introDescription: "간편식과 생활용품의 빠른 회전을 관리해 보세요.",
     seatLabel: "진열대",
     kitchenLabel: "창고 설비",
     interiorLabel: "매장 환경",
@@ -1318,8 +1314,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
   },
   mart: {
     businessType: "mart",
-    operationName: "마트 운영 모듈",
-    summary: "신선 식품과 정육, 생활용품의 넓은 진열을 관리해.",
+    operationName: "마트 운영",
     revenueLabel: "판매 매출",
     materialCostLabel: "매입 원가",
     laborCostLabel: "인건비",
@@ -1347,7 +1342,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     customerLabel: "손님",
     customerUnit: "명",
     introTitle: "동네 마트 시작하기",
-    introDescription: "신선 식품과 생활용품의 진열을 관리해.",
+    introDescription: "신선 식품과 생활용품의 진열을 관리해 보세요.",
     seatLabel: "진열대",
     kitchenLabel: "냉장 창고",
     interiorLabel: "매장 환경",
@@ -1400,8 +1395,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
   },
   hotel: {
     businessType: "hotel",
-    operationName: "호텔 운영 모듈",
-    summary: "객실 상품과 조식, 비품·서비스를 관리해.",
+    operationName: "호텔 운영",
     revenueLabel: "객실 매출",
     materialCostLabel: "객실 운영 원가",
     laborCostLabel: "인건비",
@@ -1429,7 +1423,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     customerLabel: "투숙객",
     customerUnit: "명",
     introTitle: "작은 호텔 시작하기",
-    introDescription: "객실 상품과 서비스 품질을 관리하며 투숙객을 모아.",
+    introDescription: "객실 상품과 서비스 품질을 관리하며 투숙객을 모아 보세요.",
     seatLabel: "객실",
     kitchenLabel: "조식·서비스 설비",
     interiorLabel: "호텔 인테리어",
@@ -1485,8 +1479,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
   },
   factory: {
     businessType: "factory",
-    operationName: "공장 운영 모듈",
-    summary: "원자재와 생산 설비를 관리하고 완제품을 납품해.",
+    operationName: "공장 운영",
     revenueLabel: "납품 매출",
     materialCostLabel: "제조 원가",
     laborCostLabel: "인건비",
@@ -1514,7 +1507,7 @@ export const INDUSTRY_MODULES: Record<BusinessTypeId, IndustryModuleDefinition> 
     customerLabel: "납품",
     customerUnit: "건",
     introTitle: "작은 공장 시작하기",
-    introDescription: "원자재와 생산 설비, 납품 일정을 관리해.",
+    introDescription: "원자재와 생산 설비, 납품 일정을 관리해 보세요.",
     seatLabel: "생산 라인",
     kitchenLabel: "생산 설비",
     interiorLabel: "작업장 환경",
@@ -1585,7 +1578,7 @@ const NEUTRAL_REVIEWS = [
 const NEGATIVE_REVIEWS = [
   "대기가 길어서 아쉬웠어요.",
   "매장이 조금 지저분했어요.",
-  "응대가 느려서 아쉬웠습니다.",
+  "응대가 느려서 아쉬웠어요.",
 ] as const;
 
 function clamp(value: number, min: number, max: number): number {
@@ -1626,7 +1619,7 @@ function getIngredientDefinition(id: IngredientId): IngredientDefinition {
 
 export function getIndustryModule(businessType: BusinessTypeId): IndustryModuleDefinition {
   const module = INDUSTRY_MODULES[businessType];
-  if (!module) throw new Error(`알 수 없는 업종 모듈: ${businessType}`);
+  if (!module) throw new Error(`알 수 없는 업종: ${businessType}`);
   return module;
 }
 
@@ -1777,25 +1770,25 @@ export function enterRegionMarket(
   regionId: RegionId,
 ): { state: BusinessState; entered: boolean; reason?: string } {
   if (!state.headquarters.established) {
-    return { state, entered: false, reason: "본사를 먼저 설립해 주세요." };
+    return { state, entered: false, reason: "본사를 먼저 설립해야 해요." };
   }
   const region = MARKET_REGIONS.find((item) => item.id === regionId);
   if (!region) {
-    return { state, entered: false, reason: "알 수 없는 시장입니다." };
+    return { state, entered: false, reason: "알 수 없는 시장이에요." };
   }
   const current = state.marketExpansion.regions.find((item) => item.regionId === regionId);
   if (current?.entered) {
-    return { state, entered: false, reason: "이미 진출한 시장입니다." };
+    return { state, entered: false, reason: "이미 진출한 시장이에요." };
   }
   if (state.reputation < region.requiredReputation) {
     return {
       state,
       entered: false,
-      reason: `브랜드 평판 ${region.requiredReputation} 이상이 필요합니다.`,
+      reason: `브랜드 평판이 ${region.requiredReputation} 이상이어야 해요.`,
     };
   }
   if (state.cash < region.entryCost) {
-    return { state, entered: false, reason: "시장 진출 자금이 부족합니다." };
+    return { state, entered: false, reason: "시장 진출 자금이 부족해요." };
   }
   return {
     state: {
@@ -1820,24 +1813,24 @@ export function acquireCompany(
   targetId: string,
 ): { state: BusinessState; acquired: boolean; subsidiary?: SubsidiaryState; reason?: string } {
   if (!state.headquarters.established) {
-    return { state, acquired: false, reason: "본사를 먼저 설립해 주세요." };
+    return { state, acquired: false, reason: "본사를 먼저 설립해야 해요." };
   }
   const target = ACQUISITION_TARGETS.find((item) => item.id === targetId);
   if (!target) {
-    return { state, acquired: false, reason: "인수 대상 기업을 찾을 수 없습니다." };
+    return { state, acquired: false, reason: "인수 대상 기업을 찾을 수 없어요." };
   }
   if (state.acquisition.subsidiaries.some((item) => item.id === target.id)) {
-    return { state, acquired: false, reason: "이미 인수한 기업입니다." };
+    return { state, acquired: false, reason: "이미 인수한 기업이에요." };
   }
   if (state.reputation < target.requiredReputation) {
     return {
       state,
       acquired: false,
-      reason: `브랜드 평판 ${target.requiredReputation} 이상이 필요합니다.`,
+      reason: `브랜드 평판이 ${target.requiredReputation} 이상이어야 해요.`,
     };
   }
   if (state.cash < target.askingPrice) {
-    return { state, acquired: false, reason: "인수 자금이 부족합니다." };
+    return { state, acquired: false, reason: "인수 자금이 부족해요." };
   }
   const subsidiary: SubsidiaryState = {
     id: target.id,
@@ -1944,9 +1937,9 @@ export function getBusinessType(id: BusinessTypeId): BusinessTypeDefinition {
 
 export function startBusiness(businessTypeId: BusinessTypeId): { state: BusinessState | null; reason?: string } {
   const definition = BUSINESS_TYPES.find((item) => item.id === businessTypeId);
-  if (!definition) return { state: null, reason: "알 수 없는 업종입니다." };
+  if (!definition) return { state: null, reason: "알 수 없는 업종이에요." };
   if (!definition.playable) {
-    return { state: null, reason: `${definition.name} 운영 모듈은 아직 준비 중입니다.` };
+    return { state: null, reason: `${definition.name} 업종은 아직 준비 중이에요.` };
   }
   return { state: createInitialState(definition.id) };
 }
@@ -2092,27 +2085,27 @@ export function developMenu(
   draft: MenuDraft,
 ): { state: BusinessState; menu: MenuItem | null; reason?: string } {
   if (state.menus.length >= MENU_DEVELOPMENT.maxMenus) {
-    return { state, menu: null, reason: `메뉴는 최대 ${MENU_DEVELOPMENT.maxMenus}개까지 운영할 수 있습니다.` };
+    return { state, menu: null, reason: `메뉴는 최대 ${MENU_DEVELOPMENT.maxMenus}개까지 운영할 수 있어요.` };
   }
   const name = typeof draft?.name === "string" ? draft.name.trim() : "";
-  if (!name) return { state, menu: null, reason: "메뉴 이름을 입력해 주세요." };
+  if (!name) return { state, menu: null, reason: "메뉴 이름을 입력해야 해요." };
   if (name.length > MENU_DEVELOPMENT.nameMaxLength) {
-    return { state, menu: null, reason: `메뉴 이름은 ${MENU_DEVELOPMENT.nameMaxLength}자 이하로 입력해 주세요.` };
+    return { state, menu: null, reason: `메뉴 이름은 ${MENU_DEVELOPMENT.nameMaxLength}자 이하로 입력해야 해요.` };
   }
   if (state.menus.some((menu) => menu.name === name)) {
-    return { state, menu: null, reason: "이미 같은 이름의 메뉴가 있습니다." };
+    return { state, menu: null, reason: "이미 같은 이름의 메뉴가 있어요." };
   }
   if (!Number.isFinite(draft.price) || draft.price <= 0) {
-    return { state, menu: null, reason: "메뉴 가격이 올바르지 않습니다." };
+    return { state, menu: null, reason: "메뉴 가격이 올바르지 않아요." };
   }
   if (state.cash < MENU_DEVELOPMENT.cost) {
-    return { state, menu: null, reason: "메뉴 개발비가 부족합니다." };
+    return { state, menu: null, reason: "메뉴 개발비가 부족해요." };
   }
   const requested = Array.isArray(draft.recipe) ? draft.recipe : [];
   const quantities = new Map<IngredientId, number>();
   for (const part of requested) {
     if (!part || !INGREDIENTS.some((item) => item.id === part.ingredientId)) {
-      return { state, menu: null, reason: "알 수 없는 재료가 포함되어 있습니다." };
+      return { state, menu: null, reason: "알 수 없는 재료가 포함돼 있어요." };
     }
     if (
       !Number.isFinite(part.quantity) ||
@@ -2123,7 +2116,7 @@ export function developMenu(
       return {
         state,
         menu: null,
-        reason: `재료 수량은 1~${MENU_DEVELOPMENT.maxRecipeQuantity} 사이의 정수로 입력해 주세요.`,
+        reason: `재료 수량은 1~${MENU_DEVELOPMENT.maxRecipeQuantity} 사이의 정수로 입력해야 해요.`,
       };
     }
     const merged = (quantities.get(part.ingredientId) ?? 0) + part.quantity;
@@ -2131,12 +2124,12 @@ export function developMenu(
       return {
         state,
         menu: null,
-        reason: `재료 수량은 1~${MENU_DEVELOPMENT.maxRecipeQuantity} 사이의 정수로 입력해 주세요.`,
+        reason: `재료 수량은 1~${MENU_DEVELOPMENT.maxRecipeQuantity} 사이의 정수로 입력해야 해요.`,
       };
     }
     quantities.set(part.ingredientId, merged);
   }
-  if (quantities.size === 0) return { state, menu: null, reason: "재료를 하나 이상 선택해 주세요." };
+  if (quantities.size === 0) return { state, menu: null, reason: "재료를 하나 이상 선택해야 해요." };
 
   const recipe: RecipeRequirement[] = [...quantities.entries()].map(([ingredientId, quantity]) => ({
     ingredientId,
@@ -2180,10 +2173,10 @@ export function removeMenu(
   menuId: string,
 ): { state: BusinessState; removed: boolean; reason?: string } {
   if (!state.menus.some((menu) => menu.id === menuId)) {
-    return { state, removed: false, reason: "메뉴를 찾을 수 없습니다." };
+    return { state, removed: false, reason: "메뉴를 찾을 수 없어요." };
   }
   if (state.menus.length <= 1) {
-    return { state, removed: false, reason: "메뉴는 최소 한 개는 남아야 합니다." };
+    return { state, removed: false, reason: "메뉴는 최소 한 개는 남아야 해요." };
   }
   return { state: { ...state, menus: state.menus.filter((menu) => menu.id !== menuId) }, removed: true };
 }
@@ -2241,7 +2234,7 @@ export function restoreYesterdaySettings(
       state,
       restored: false,
       changed: false,
-      reason: "어제 저장된 설정이 없습니다. 하루 영업을 마치면 생깁니다.",
+      reason: "어제 저장된 설정이 없어요. 하루 영업을 마치면 생겨요.",
     };
   }
   let next = state;
@@ -2285,21 +2278,21 @@ export const AUTO_ORDER_PRESETS: readonly AutoOrderPreset[] = [
   {
     id: "frugal",
     name: "절약형",
-    description: "창고의 10%가 남으면 20%를 주문해요. 재고 부담이 적어요.",
+    description: "재고가 10% 남으면 20%를 주문해요.",
     reorderShare: 0.1,
     orderShare: 0.2,
   },
   {
     id: "balanced",
     name: "표준형",
-    description: "창고의 25%가 남으면 40%를 주문해요. 품절과 재고의 균형을 맞춰요.",
+    description: "재고가 25% 남으면 40%를 주문해요.",
     reorderShare: 0.25,
     orderShare: 0.4,
   },
   {
     id: "generous",
     name: "넉넉형",
-    description: "창고의 40%가 남으면 60%를 주문해요. 바쁜 날 품절을 줄여요.",
+    description: "재고가 40% 남으면 60%를 주문해요.",
     reorderShare: 0.4,
     orderShare: 0.6,
   },
@@ -2453,7 +2446,7 @@ export function applyAutoOrderPreset(
   presetId: AutoOrderPresetId,
 ): { state: BusinessState; applied: boolean; reason?: string } {
   const preset = AUTO_ORDER_PRESETS.find((item) => item.id === presetId);
-  if (!preset) return { state, applied: false, reason: "알 수 없는 자동 발주 프리셋입니다." };
+  if (!preset) return { state, applied: false, reason: "알 수 없는 자동 발주 기준이에요." };
   const presetRules = getPresetRuleMap(state, preset);
   const autoOrderRules = state.autoOrderRules.map(
     (rule) => presetRules.get(rule.ingredientId) ?? rule,
@@ -2601,12 +2594,12 @@ export function hireEmployee(
   role: StaffRole,
 ): { state: BusinessState; employee: Employee | null; reason?: string } {
   const roleDefinition = STAFF_ROLES.find((item) => item.id === role);
-  if (!roleDefinition) return { state, employee: null, reason: "알 수 없는 직무입니다." };
+  if (!roleDefinition) return { state, employee: null, reason: "알 수 없는 직무예요." };
   if (state.employees.length >= STAFF_POLICY.maxStaff) {
-    return { state, employee: null, reason: `직원은 최대 ${STAFF_POLICY.maxStaff}명까지 고용할 수 있습니다.` };
+    return { state, employee: null, reason: `직원은 최대 ${STAFF_POLICY.maxStaff}명까지 고용할 수 있어요.` };
   }
   if (state.cash < roleDefinition.hiringCost) {
-    return { state, employee: null, reason: "채용 비용이 부족합니다." };
+    return { state, employee: null, reason: "채용 비용이 부족해요." };
   }
   const employee = createEmployee(state, role);
   return {
@@ -2625,9 +2618,9 @@ export function dismissEmployee(
   employeeId: string,
 ): { state: BusinessState; dismissed: boolean; reason?: string } {
   const employee = state.employees.find((item) => item.id === employeeId);
-  if (!employee) return { state, dismissed: false, reason: "직원을 찾을 수 없습니다." };
+  if (!employee) return { state, dismissed: false, reason: "직원을 찾을 수 없어요." };
   if (state.employees.length <= 1) {
-    return { state, dismissed: false, reason: "직원은 최소 한 명은 남아야 합니다." };
+    return { state, dismissed: false, reason: "직원은 최소 한 명은 남아야 해요." };
   }
   const employees = state.employees.filter((item) => item.id !== employeeId);
   return { state: { ...state, employees, staff: employees.length }, dismissed: true };
@@ -2652,10 +2645,10 @@ export function trainEmployee(
   employeeId: string,
 ): { state: BusinessState; trained: boolean; reason?: string } {
   const employee = state.employees.find((item) => item.id === employeeId);
-  if (!employee) return { state, trained: false, reason: "직원을 찾을 수 없습니다." };
-  if (employee.skill >= 100) return { state, trained: false, reason: "이미 최고 숙련도입니다." };
+  if (!employee) return { state, trained: false, reason: "직원을 찾을 수 없어요." };
+  if (employee.skill >= 100) return { state, trained: false, reason: "이미 최고 숙련도예요." };
   if (state.cash < STAFF_POLICY.trainingCost) {
-    return { state, trained: false, reason: "교육 비용이 부족합니다." };
+    return { state, trained: false, reason: "교육 비용이 부족해요." };
   }
   const skill = Math.min(100, Math.round((employee.skill + STAFF_POLICY.trainingSkillGain) * 10) / 10);
   return {
@@ -2669,9 +2662,9 @@ export function trainEmployee(
 }
 
 export function cleanStore(state: BusinessState): { state: BusinessState; cleaned: boolean; reason?: string } {
-  if (state.hygiene >= 100) return { state, cleaned: false, reason: "매장이 이미 깨끗합니다." };
+  if (state.hygiene >= 100) return { state, cleaned: false, reason: "매장이 이미 깨끗해요." };
   if (state.cash < HYGIENE_POLICY.cleaningCost) {
-    return { state, cleaned: false, reason: "청소 비용이 부족합니다." };
+    return { state, cleaned: false, reason: "청소 비용이 부족해요." };
   }
   const hygiene = clamp(Math.round((state.hygiene + HYGIENE_POLICY.cleaningGain) * 10) / 10, 0, 100);
   return {
@@ -2701,10 +2694,10 @@ export function moveDistrict(
   districtId: DistrictId,
 ): { state: BusinessState; moved: boolean; reason?: string } {
   const district = DISTRICTS.find((item) => item.id === districtId);
-  if (!district) return { state, moved: false, reason: "알 수 없는 상권입니다." };
-  if (district.id === state.districtId) return { state, moved: false, reason: "이미 이 상권에 있어." };
+  if (!district) return { state, moved: false, reason: "알 수 없는 상권이에요." };
+  if (district.id === state.districtId) return { state, moved: false, reason: "이미 이 상권에 있어요." };
   if (state.cash < DISTRICT_POLICY.movingCost) {
-    return { state, moved: false, reason: "상권 이전 비용이 부족합니다." };
+    return { state, moved: false, reason: "상권 이전 비용이 부족해요." };
   }
   return {
     state: {
@@ -2731,9 +2724,9 @@ export function getKitchenCapacity(state: BusinessState): number {
 export function upgradeKitchen(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
   const current = getKitchenEquipment(state);
   const next = KITCHEN_EQUIPMENT.find((item) => item.level === current.level + 1);
-  if (!next) return { state, upgraded: false, reason: "주방 설비가 이미 최고 단계입니다." };
+  if (!next) return { state, upgraded: false, reason: "주방 설비가 이미 최고 단계예요." };
   if (state.cash < next.upgradeCost) {
-    return { state, upgraded: false, reason: "주방 설비 업그레이드 비용이 부족합니다." };
+    return { state, upgraded: false, reason: "주방 설비 업그레이드 비용이 부족해요." };
   }
   return {
     state: { ...state, kitchenLevel: next.level, cash: state.cash - next.upgradeCost },
@@ -2755,9 +2748,9 @@ export function getSeatCapacity(state: BusinessState): number {
 export function upgradeSeats(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
   const current = getSeatUpgrade(state);
   const next = SEAT_UPGRADES.find((item) => item.level === current.level + 1);
-  if (!next) return { state, upgraded: false, reason: "좌석이 이미 최고 단계입니다." };
+  if (!next) return { state, upgraded: false, reason: "좌석이 이미 최고 단계예요." };
   if (state.cash < next.upgradeCost) {
-    return { state, upgraded: false, reason: "좌석 확장 비용이 부족합니다." };
+    return { state, upgraded: false, reason: "좌석 확장 비용이 부족해요." };
   }
   return {
     state: { ...state, seatLevel: next.level, cash: state.cash - next.upgradeCost },
@@ -2774,9 +2767,9 @@ export function getInteriorUpgrade(state: BusinessState): InteriorUpgrade {
 export function upgradeInterior(state: BusinessState): { state: BusinessState; upgraded: boolean; reason?: string } {
   const current = getInteriorUpgrade(state);
   const next = INTERIOR_UPGRADES.find((item) => item.level === current.level + 1);
-  if (!next) return { state, upgraded: false, reason: "인테리어가 이미 최고 단계입니다." };
+  if (!next) return { state, upgraded: false, reason: "인테리어가 이미 최고 단계예요." };
   if (state.cash < next.upgradeCost) {
-    return { state, upgraded: false, reason: "인테리어 개선 비용이 부족합니다." };
+    return { state, upgraded: false, reason: "인테리어 개선 비용이 부족해요." };
   }
   return {
     state: { ...state, interiorLevel: next.level, cash: state.cash - next.upgradeCost },
@@ -2831,12 +2824,12 @@ export function getIngredientCapacity(state: BusinessState, definition: Ingredie
 export function establishHeadquarters(
   state: BusinessState,
 ): { state: BusinessState; established: boolean; reason?: string } {
-  if (state.headquarters.established) return { state, established: false, reason: "이미 본사가 있습니다." };
+  if (state.headquarters.established) return { state, established: false, reason: "이미 본사가 있어요." };
   if (!state.secondBranch) {
-    return { state, established: false, reason: "두 번째 매장을 먼저 열어야 본사를 설립할 수 있습니다." };
+    return { state, established: false, reason: "두 번째 매장을 먼저 열어야 본사를 설립할 수 있어요." };
   }
   if (state.cash < HEADQUARTERS_POLICY.openingCost) {
-    return { state, established: false, reason: "본사 설립 비용이 부족합니다." };
+    return { state, established: false, reason: "본사 설립 비용이 부족해요." };
   }
   return {
     state: {
@@ -2852,13 +2845,13 @@ export function upgradeLogistics(
   state: BusinessState,
 ): { state: BusinessState; upgraded: boolean; reason?: string } {
   if (!state.headquarters.established) {
-    return { state, upgraded: false, reason: "본사를 먼저 설립해 주세요." };
+    return { state, upgraded: false, reason: "본사를 먼저 설립해야 해요." };
   }
   const current = getLogisticsLevel(state);
   const next = LOGISTICS_LEVELS.find((item) => item.level === current.level + 1);
-  if (!next) return { state, upgraded: false, reason: "물류 시설이 이미 최고 단계입니다." };
+  if (!next) return { state, upgraded: false, reason: "물류 시설이 이미 최고 단계예요." };
   if (state.cash < next.upgradeCost) {
-    return { state, upgraded: false, reason: "물류 투자 비용이 부족합니다." };
+    return { state, upgraded: false, reason: "물류 투자 비용이 부족해요." };
   }
   return {
     state: {
@@ -2882,13 +2875,13 @@ export function establishFranchise(
   state: BusinessState,
 ): { state: BusinessState; established: boolean; reason?: string } {
   if (state.franchise.established) {
-    return { state, established: false, reason: "이미 프랜차이즈를 운영 중입니다." };
+    return { state, established: false, reason: "이미 프랜차이즈를 운영 중이에요." };
   }
   if (!state.headquarters.established) {
-    return { state, established: false, reason: "본사를 먼저 설립해 주세요." };
+    return { state, established: false, reason: "본사를 먼저 설립해야 해요." };
   }
   if (state.cash < FRANCHISE_POLICY.openingCost) {
-    return { state, established: false, reason: "프랜차이즈 설립 비용이 부족합니다." };
+    return { state, established: false, reason: "프랜차이즈 설립 비용이 부족해요." };
   }
   return {
     state: {
@@ -2905,22 +2898,22 @@ export function recruitFranchisee(
   districtId: DistrictId,
 ): { state: BusinessState; recruited: boolean; franchisee?: FranchiseeState; reason?: string } {
   if (!state.franchise.established) {
-    return { state, recruited: false, reason: "프랜차이즈를 먼저 설립해 주세요." };
+    return { state, recruited: false, reason: "프랜차이즈를 먼저 설립해야 해요." };
   }
   const district = DISTRICTS.find((item) => item.id === districtId);
-  if (!district) return { state, recruited: false, reason: "알 수 없는 상권입니다." };
+  if (!district) return { state, recruited: false, reason: "알 수 없는 상권이에요." };
   if (state.reputation < FRANCHISE_POLICY.minReputation) {
-    return { state, recruited: false, reason: "브랜드 평판이 낮아 가맹점을 모집할 수 없습니다." };
+    return { state, recruited: false, reason: "브랜드 평판이 낮아 가맹점을 모집할 수 없어요." };
   }
   if (state.franchise.franchisees.length >= FRANCHISE_POLICY.maxFranchisees) {
     return {
       state,
       recruited: false,
-      reason: `가맹점은 최대 ${FRANCHISE_POLICY.maxFranchisees}곳까지 운영할 수 있습니다.`,
+      reason: `가맹점은 최대 ${FRANCHISE_POLICY.maxFranchisees}곳까지 운영할 수 있어요.`,
     };
   }
   if (state.cash < FRANCHISE_POLICY.recruitingCost) {
-    return { state, recruited: false, reason: "가맹점 모집 비용이 부족합니다." };
+    return { state, recruited: false, reason: "가맹점 모집 비용이 부족해요." };
   }
   let sequence = state.franchise.franchisees.length + 1;
   let id = `franchise-${sequence}`;
@@ -2958,10 +2951,10 @@ export function setRoyaltyRate(
   rate: number,
 ): { state: BusinessState; updated: boolean; reason?: string } {
   if (!state.franchise.established) {
-    return { state, updated: false, reason: "프랜차이즈를 먼저 설립해 주세요." };
+    return { state, updated: false, reason: "프랜차이즈를 먼저 설립해야 해요." };
   }
   if (!Number.isFinite(rate)) {
-    return { state, updated: false, reason: "로열티 비율이 올바르지 않습니다." };
+    return { state, updated: false, reason: "로열티 비율이 올바르지 않아요." };
   }
   const royaltyRate =
     Math.round(clamp(rate, FRANCHISE_POLICY.minRoyaltyRate, FRANCHISE_POLICY.maxRoyaltyRate) * 100) / 100;
@@ -2977,7 +2970,7 @@ export function terminateFranchisee(
 ): { state: BusinessState; terminated: boolean; reason?: string } {
   const target = state.franchise.franchisees.find((item) => item.id === franchiseeId);
   if (!state.franchise.established || !target) {
-    return { state, terminated: false, reason: "가맹점을 찾을 수 없습니다." };
+    return { state, terminated: false, reason: "가맹점을 찾을 수 없어요." };
   }
   return {
     state: {
@@ -3003,18 +2996,18 @@ export function takeLoan(
   amount: number,
 ): { state: BusinessState; taken: boolean; reason?: string } {
   if (state.finance.loan) {
-    return { state, taken: false, reason: "이미 대출이 있습니다. 먼저 상환해 주세요." };
+    return { state, taken: false, reason: "이미 대출이 있으니 먼저 상환하세요." };
   }
   if (!Number.isFinite(amount) || amount <= 0) {
-    return { state, taken: false, reason: "대출 금액이 올바르지 않습니다." };
+    return { state, taken: false, reason: "대출 금액이 올바르지 않아요." };
   }
   const principal = Math.round(amount * 100) / 100;
   if (principal < FINANCE_POLICY.minLoan) {
-    return { state, taken: false, reason: `최소 대출 금액은 ${FINANCE_POLICY.minLoan * 1_000}원입니다.` };
+    return { state, taken: false, reason: `최소 대출 금액은 ${FINANCE_POLICY.minLoan * 1_000}원이에요.` };
   }
   const limit = getCreditLimit(state);
   if (principal > limit) {
-    return { state, taken: false, reason: "대출 한도를 초과했습니다." };
+    return { state, taken: false, reason: "대출 한도를 초과했어요." };
   }
   return {
     state: {
@@ -3035,16 +3028,16 @@ export function repayLoan(
   amount: number,
 ): { state: BusinessState; repaid: number; reason?: string } {
   if (!state.finance.loan) {
-    return { state, repaid: 0, reason: "상환할 대출이 없습니다." };
+    return { state, repaid: 0, reason: "상환할 대출이 없어요." };
   }
   if (!Number.isFinite(amount) || amount <= 0) {
-    return { state, repaid: 0, reason: "상환 금액이 올바르지 않습니다." };
+    return { state, repaid: 0, reason: "상환 금액이 올바르지 않아요." };
   }
   const requested = Math.round(amount * 100) / 100;
   const availableCash = Math.max(0, state.cash);
   const repaid = Math.min(requested, state.finance.loan.principal, availableCash);
   if (repaid <= 0) {
-    return { state, repaid: 0, reason: "상환할 현금이 부족합니다." };
+    return { state, repaid: 0, reason: "상환할 현금이 부족해요." };
   }
   const remaining = Math.round((state.finance.loan.principal - repaid) * 100) / 100;
   return {
@@ -3066,7 +3059,7 @@ export function setAutoRepay(
   enabled: boolean,
 ): { state: BusinessState; updated: boolean; reason?: string } {
   if (typeof enabled !== "boolean") {
-    return { state, updated: false, reason: "자동 상환 설정이 올바르지 않습니다." };
+    return { state, updated: false, reason: "자동 상환 설정이 올바르지 않아요." };
   }
   return { state: { ...state, finance: { ...state.finance, autoRepay: enabled } }, updated: true };
 }
@@ -3105,7 +3098,7 @@ export function getFinancialHealth(state: BusinessState): FinancialHealth {
     return {
       level: "closed",
       label: "폐업",
-      message: `제 ${state.closedOn}일 영업을 끝으로 현금이 ${maxDays}일 연속 마이너스가 되어 폐업했어.`,
+      message: `제 ${state.closedOn}일 영업을 끝으로 현금이 ${maxDays}일 연속 마이너스가 되어 폐업했어요.`,
       cash,
       dailyFixedCost,
       fixedCostCoverageDays: 0,
@@ -3117,12 +3110,12 @@ export function getFinancialHealth(state: BusinessState): FinancialHealth {
     const remaining = Math.max(0, maxDays - state.cashShortageDays);
     const streakText =
       state.cashShortageDays > 0
-        ? `현금이 ${state.cashShortageDays}일 연속 마이너스야. `
-        : "현금이 마이너스야. ";
+        ? `현금이 ${state.cashShortageDays}일 연속 마이너스예요. `
+        : "현금이 마이너스예요. ";
     return {
       level: "critical",
       label: remaining > 0 ? `폐업 위험 · ${remaining}일 남음` : "폐업 위험",
-      message: `${streakText}${remaining}일 더 마이너스가 이어지면 폐업해. 대출이나 고정비 절감으로 바로 현금을 늘려.`,
+      message: `${streakText}${remaining}일 더 마이너스를 이어가면 폐업해요. 대출이나 고정비 절감으로 현금을 늘려 보세요.`,
       cash,
       dailyFixedCost,
       fixedCostCoverageDays: 0,
@@ -3134,7 +3127,7 @@ export function getFinancialHealth(state: BusinessState): FinancialHealth {
     return {
       level: "warning",
       label: "자금 부족",
-      message: `현금이 하루 고정비(${formatWon(dailyFixedCost)})보다 적어. 다음 영업일 지출을 감당하지 못하면 현금이 마이너스로 떨어질 수 있어.`,
+      message: `현금이 하루 고정비(${formatWon(dailyFixedCost)})보다 적어 내일 지출을 감당하지 못하면 마이너스가 될 수 있어요.`,
       cash,
       dailyFixedCost,
       fixedCostCoverageDays: coverage,
@@ -3146,7 +3139,7 @@ export function getFinancialHealth(state: BusinessState): FinancialHealth {
     return {
       level: "caution",
       label: "현금 주의",
-      message: `현금이 고정비 ${BANKRUPTCY_POLICY.cautionFixedCostDays}일분 미만이야. 지출을 늘리기 전에 현금 여유를 더 만들어 둬.`,
+      message: `현금이 고정비 ${BANKRUPTCY_POLICY.cautionFixedCostDays}일분 미만이니 지출을 늘리기 전에 여유를 더 만들어 두세요.`,
       cash,
       dailyFixedCost,
       fixedCostCoverageDays: coverage,
@@ -3157,7 +3150,7 @@ export function getFinancialHealth(state: BusinessState): FinancialHealth {
   return {
     level: "healthy",
     label: "안정 운영",
-    message: `현금이 고정비 ${coverage.toFixed(1)}일분 있어. 지금은 자금 위험이 낮아.`,
+    message: `현금이 고정비 ${coverage.toFixed(1)}일분 있어 지금은 자금 위험이 낮아요.`,
     cash,
     dailyFixedCost,
     fixedCostCoverageDays: coverage,
@@ -3172,17 +3165,17 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       {
         id: "prepare-loan",
         title: "현금이 마이너스가 되기 전에 대출 활용",
-        detail: "현금이 0원 아래로 내려가기 전에 대출 한도와 하루 이자를 확인하고 운전 자금을 확보해.",
+        detail: "현금이 0원 아래로 내려가기 전에 대출 한도와 하루 이자를 확인해 운전 자금을 확보하세요.",
       },
       {
         id: "cut-fixed",
         title: "고정비와 자동 발주부터 줄이기",
-        detail: "당장 현금이 부족하면 매니저·직원 수와 자동 발주를 줄이고, 임박 재료 할인으로 폐기 손실을 막아.",
+        detail: "현금이 부족하면 매니저·직원 수와 자동 발주를 줄이고, 임박 재료 할인으로 폐기 손실을 막으세요.",
       },
       {
         id: "check-loss",
         title: "매일 보고서에서 적자 원인 확인",
-        detail: "일일 보고서의 매출·재료비·인건비·임대료를 비교해 가격, 메뉴, 직원 수를 조정해.",
+        detail: "일일 보고서에서 매출·재료비·인건비·임대료를 비교해 가격·메뉴·직원 수를 조정하세요.",
       },
     ];
   }
@@ -3198,7 +3191,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
         tips.push({
           id: "loan",
           title: "대출로 운전 자금 확보",
-          detail: `대출 한도는 ${formatWon(limit)}이고 하루 이자율은 ${(dailyRate * 100).toFixed(3)}%야. 대출을 받아 현금이 마이너스로 가는 것을 먼저 막아.`,
+          detail: `하루 이자율 ${(dailyRate * 100).toFixed(3)}%로 한도 ${formatWon(limit)}까지 대출해 현금이 마이너스로 가는 것을 먼저 막으세요.`,
           targetId: "financePanel",
           actionLabel: "대출 확인",
         });
@@ -3207,7 +3200,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       tips.push({
         id: "auto-repay",
         title: "자동 상환 잠시 끄기",
-        detail: "현금이 부족할 때 자동 상환을 켜 두면 현금이 회복되자마자 다시 줄 수 있어. 자금이 안정될 때까지 자동 상환을 꺼 둬.",
+        detail: "현금이 부족할 때 자동 상환을 켜 두면 회복되자마자 현금이 다시 빠져나가니, 안정될 때까지 꺼 두세요.",
         targetId: "financePanel",
         actionLabel: "상환 설정",
       });
@@ -3216,7 +3209,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       tips.push({
         id: "manager",
         title: "매니저 급여 줄이기",
-        detail: `매니저 하루 급여는 ${formatWon(state.manager.dailyWage)}이야. 위기를 넘길 때는 해고해서 고정비를 낮출 수 있어.`,
+        detail: `매니저 하루 급여는 ${formatWon(state.manager.dailyWage)}이니, 위기를 넘길 때는 해고해서 고정비를 줄이세요.`,
         targetId: "managerPanel",
         actionLabel: "매니저 관리",
       });
@@ -3226,7 +3219,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       tips.push({
         id: "staff",
         title: "직원 수와 급여 점검",
-        detail: `직원 ${state.employees.length}명의 하루 급여는 ${formatWon(wageSum)}이야. 최소 1명까지 줄일 수 있으니 손님 수에 비해 많으면 해고하거나 급여를 낮춰.`,
+        detail: `직원 ${state.employees.length}명의 하루 급여는 ${formatWon(wageSum)}이니, 손님 수에 비해 많으면 최소 1명까지 줄이거나 급여를 낮추세요.`,
         targetId: "staffList",
         actionLabel: "직원 관리",
       });
@@ -3235,7 +3228,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       tips.push({
         id: "auto-order",
         title: "자동 발주 잠시 끄기",
-        detail: "자동 발주는 영업 시작 전에 현금을 먼저 써. 현금이 부족할 때는 자동 발주를 끄고 꼭 필요한 재료만 소량 구매해.",
+        detail: "자동 발주는 영업 전에 현금을 먼저 쓰니, 현금이 부족할 때는 끄고 꼭 필요한 재료만 소량 구매하세요.",
         targetId: "ingredientList",
         actionLabel: "재고 관리",
       });
@@ -3247,7 +3240,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       tips.push({
         id: "expiry",
         title: "임박 재료 할인 켜기",
-        detail: "오늘·내일 만료되는 재료를 할인 판매하면 폐기 손실과 위생 하락을 줄일 수 있어.",
+        detail: "오늘·내일 만료되는 재료를 할인 판매해 폐기 손실과 위생 하락을 줄이세요.",
         targetId: "discountExpiring",
         actionLabel: "할인 설정",
       });
@@ -3256,7 +3249,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       tips.push({
         id: "hygiene",
         title: "매장 청소하기",
-        detail: `위생이 ${state.hygiene.toFixed(1)}점이라 리뷰와 평판이 내려갈 수 있어. 청소로 위생을 올리고 손님을 지켜.`,
+        detail: `위생이 ${state.hygiene.toFixed(1)}점이라 리뷰와 평판이 내려갈 수 있으니, 청소로 위생을 올려 손님을 지키세요.`,
         targetId: "cleanStore",
         actionLabel: "매장 청소",
       });
@@ -3266,7 +3259,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       tips.push({
         id: "stock",
         title: "팔 수 있는 메뉴부터 채우기",
-        detail: `재료가 부족해 팔 수 없는 메뉴가 ${unavailableMenus}개 있어. 남은 재료로 만들 수 있는 메뉴를 먼저 팔거나 부족한 재료를 소량 구매해.`,
+        detail: `재료가 부족해 팔 수 없는 메뉴가 ${unavailableMenus}개 있으니, 남은 재료로 만들 수 있는 메뉴를 팔거나 부족한 재료를 소량 구매하세요.`,
         targetId: "ingredientList",
         actionLabel: "재료 확인",
       });
@@ -3276,7 +3269,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
     tips.push({
       id: "loss",
       title: "적자 원인 점검",
-      detail: `제 ${latest.day}일 영업은 매출 ${formatWon(latest.revenue)}, 순이익 ${formatWon(latest.netProfit)}이었어. 재료비·인건비·임대료 중 큰 항목을 줄이거나 가격을 조정해.`,
+      detail: `제 ${latest.day}일 영업은 매출 ${formatWon(latest.revenue)}, 순이익 ${formatWon(latest.netProfit)}이니, 재료비·인건비·임대료 중 큰 항목을 줄이거나 가격을 조정하세요.`,
       targetId: "reportList",
       actionLabel: "보고서 보기",
     });
@@ -3287,7 +3280,7 @@ export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
       tips.push({
         id: "price",
         title: "가격 경쟁력 점검",
-        detail: `평균 판매가가 경쟁 가격(${formatWon(state.competitorPrice)})보다 높아. 손님이 줄 수 있으니 인기 메뉴 중심으로 가격을 조정해.`,
+        detail: `평균 판매가가 경쟁 가격(${formatWon(state.competitorPrice)})보다 높으니, 손님이 줄지 않도록 인기 메뉴 중심으로 가격을 조정하세요.`,
         targetId: "menuList",
         actionLabel: "메뉴 관리",
       });
@@ -3315,7 +3308,7 @@ const BUSINESS_GOALS: readonly GoalDefinition[] = [
   {
     id: "first-sale",
     getTitle: () => "첫 영업 완료",
-    getDescription: () => "하루 영업을 마치고 첫 손님과 매출을 만들어 봐.",
+    getDescription: () => "하루 영업을 마치고 첫 손님과 매출을 만들어 보세요.",
     getTarget: () => 1,
     getCurrent: (state) => Math.max(0, state.day - 1),
     formatValue: (current, target) => `${Math.min(current, target)} / ${target}일`,
@@ -3324,7 +3317,7 @@ const BUSINESS_GOALS: readonly GoalDefinition[] = [
     id: "revenue-early",
     getTitle: (state) => `초반 매출 ${formatWon(earlyRevenueTarget(state))}`,
     getDescription: () =>
-      `시작 자금의 ${Math.round(GOAL_POLICY.earlyRevenueStartingCashShare * 100)}%만큼 매출을 올려 초반 운영을 안정시켜 봐.`,
+      `시작 자금의 ${Math.round(GOAL_POLICY.earlyRevenueStartingCashShare * 100)}%만큼 매출을 올려 초반 운영을 안정시켜 보세요.`,
     getTarget: (state) => earlyRevenueTarget(state),
     getCurrent: (state) => state.totalRevenue,
     formatValue: (current, target) => `${formatWon(Math.min(current, target))} / ${formatWon(target)}`,
@@ -3333,7 +3326,7 @@ const BUSINESS_GOALS: readonly GoalDefinition[] = [
     id: "reviews-8",
     getTitle: () => `고객 리뷰 ${GOAL_POLICY.earlyReviewTarget}개 모으기`,
     getDescription: () =>
-      `위생과 서비스를 챙겨 손님 리뷰를 ${GOAL_POLICY.earlyReviewTarget}개까지 모아.`,
+      `위생과 서비스를 챙겨 손님 리뷰를 ${GOAL_POLICY.earlyReviewTarget}개까지 모아 보세요.`,
     getTarget: () => GOAL_POLICY.earlyReviewTarget,
     getCurrent: (state) => state.brandReviewCount,
     formatValue: (current, target) => `${Math.min(current, target)}개 / ${target}개`,
@@ -3341,7 +3334,7 @@ const BUSINESS_GOALS: readonly GoalDefinition[] = [
   {
     id: "second-store",
     getTitle: () => "두 번째 매장 개설",
-    getDescription: () => "현금을 모아 다른 상권에 두 번째 매장을 열어.",
+    getDescription: () => "현금을 모아 다른 상권에 두 번째 매장을 열어 보세요.",
     getTarget: () => 1,
     getCurrent: (state) => (state.secondBranch ? 1 : 0),
     formatValue: (_current, _target, completed) => (completed ? "개설 완료" : "미개설"),
@@ -3349,7 +3342,7 @@ const BUSINESS_GOALS: readonly GoalDefinition[] = [
   {
     id: "headquarters",
     getTitle: () => "본사 설립",
-    getDescription: () => "두 번째 매장을 연 뒤 본사를 세워 물류와 공동 구매를 시작해.",
+    getDescription: () => "두 번째 매장을 연 뒤 본사를 세워 물류와 공동 구매를 시작해 보세요.",
     getTarget: () => 1,
     getCurrent: (state) => (state.headquarters.established ? 1 : 0),
     formatValue: (_current, _target, completed) => (completed ? "설립 완료" : "미설립"),
@@ -3357,7 +3350,7 @@ const BUSINESS_GOALS: readonly GoalDefinition[] = [
   {
     id: "franchise",
     getTitle: () => "프랜차이즈 설립",
-    getDescription: () => "본사 설립 뒤 프랜차이즈를 시작해 로열티 수익을 만들어.",
+    getDescription: () => "본사 설립 뒤 프랜차이즈를 시작해 로열티 수익을 만들어 보세요.",
     getTarget: () => 1,
     getCurrent: (state) => (state.franchise.established ? 1 : 0),
     formatValue: (_current, _target, completed) => (completed ? "설립 완료" : "미설립"),
@@ -3365,7 +3358,7 @@ const BUSINESS_GOALS: readonly GoalDefinition[] = [
   {
     id: "expansion",
     getTitle: () => "기업 확장",
-    getDescription: () => "자회사 1곳을 인수하거나 지역·국가 시장 1곳에 진출해.",
+    getDescription: () => "자회사 1곳을 인수하거나 지역·국가 시장 1곳에 진출해 보세요.",
     getTarget: () => 1,
     getCurrent: (state) =>
       state.acquisition.subsidiaries.length +
@@ -3411,9 +3404,9 @@ export function getDailyChecklist(state: BusinessState): DailyCheckItem[] {
       id: "stock",
       title: "재고 보충",
       detail: !hasMenus
-        ? "판매할 메뉴가 없어요. 먼저 메뉴를 확인해 주세요."
+        ? "판매할 메뉴가 없어요."
         : unavailableMenus.length > 0
-          ? `재료가 부족한 메뉴가 ${unavailableMenus.length}개 있어요. 재료를 채워 주세요.`
+          ? `재료가 부족한 메뉴가 ${unavailableMenus.length}개 있어요.`
           : "모든 메뉴를 만들 재료가 충분해요.",
       done: hasMenus && unavailableMenus.length === 0,
       actionLabel: "재고 보기",
@@ -3423,9 +3416,9 @@ export function getDailyChecklist(state: BusinessState): DailyCheckItem[] {
       id: "pricing",
       title: "가격 확인",
       detail: !hasMenus
-        ? "판매할 메뉴가 없어요. 먼저 메뉴를 확인해 주세요."
+        ? "판매할 메뉴가 없어요."
         : lowMarginMenus.length > 0
-          ? `원가보다 싸게 파는 메뉴가 ${lowMarginMenus.length}개 있어요. 가격을 올려 보세요.`
+          ? `원가보다 싸게 파는 메뉴가 ${lowMarginMenus.length}개 있어요.`
           : "모든 메뉴를 원가보다 비싸게 팔고 있어요.",
       done: hasMenus && lowMarginMenus.length === 0,
       actionLabel: "메뉴 보기",
@@ -3465,9 +3458,9 @@ export function isAutoManageActive(state: BusinessState): boolean {
 }
 
 export function hireManager(state: BusinessState): { state: BusinessState; hired: boolean; reason?: string } {
-  if (state.manager) return { state, hired: false, reason: "이미 매니저가 있습니다." };
+  if (state.manager) return { state, hired: false, reason: "이미 매니저가 있어요." };
   if (state.cash < MANAGER_POLICY.hiringCost) {
-    return { state, hired: false, reason: "매니저 고용 비용이 부족합니다." };
+    return { state, hired: false, reason: "매니저 고용 비용이 부족해요." };
   }
   return {
     state: {
@@ -3480,7 +3473,7 @@ export function hireManager(state: BusinessState): { state: BusinessState; hired
 }
 
 export function dismissManager(state: BusinessState): { state: BusinessState; dismissed: boolean; reason?: string } {
-  if (!state.manager) return { state, dismissed: false, reason: "고용된 매니저가 없습니다." };
+  if (!state.manager) return { state, dismissed: false, reason: "고용된 매니저가 없어요." };
   return { state: { ...state, manager: null, autoManage: false }, dismissed: true };
 }
 
@@ -3488,9 +3481,9 @@ export function setAutoManage(
   state: BusinessState,
   enabled: boolean,
 ): { state: BusinessState; updated: boolean; reason?: string } {
-  if (!state.manager) return { state, updated: false, reason: "매니저를 먼저 고용해 주세요." };
+  if (!state.manager) return { state, updated: false, reason: "매니저를 먼저 고용해야 해요." };
   if (typeof enabled !== "boolean") {
-    return { state, updated: false, reason: "자동 운영 설정이 올바르지 않습니다." };
+    return { state, updated: false, reason: "자동 운영 설정이 올바르지 않아요." };
   }
   return { state: { ...state, autoManage: enabled }, updated: true };
 }
@@ -3532,11 +3525,11 @@ export function openSecondBranch(
   state: BusinessState,
   districtId: DistrictId = STARTING_DISTRICT_ID,
 ): { state: BusinessState; opened: boolean; reason?: string } {
-  if (state.secondBranch) return { state, opened: false, reason: "이미 두 번째 매장이 있습니다." };
+  if (state.secondBranch) return { state, opened: false, reason: "이미 두 번째 매장이 있어요." };
   const district = DISTRICTS.find((item) => item.id === districtId);
-  if (!district) return { state, opened: false, reason: "알 수 없는 상권입니다." };
+  if (!district) return { state, opened: false, reason: "알 수 없는 상권이에요." };
   if (state.cash < SECOND_STORE_POLICY.openingCost) {
-    return { state, opened: false, reason: "두 번째 매장 개설 비용이 부족합니다." };
+    return { state, opened: false, reason: "두 번째 매장 개설 비용이 부족해요." };
   }
   return {
     state: {
@@ -3595,10 +3588,10 @@ export function placeSupplierOrder(
 ): { state: BusinessState; order: SupplierOrder | null; reason?: string } {
   const definition = getIngredientDefinition(ingredientId);
   const supplier = SUPPLIERS.find((item) => item.id === definition.supplierId);
-  if (!supplier) return { state, order: null, reason: "공급업체를 찾을 수 없습니다." };
+  if (!supplier) return { state, order: null, reason: "공급업체를 찾을 수 없어요." };
 
   if (!Number.isFinite(quantity)) {
-    return { state, order: null, reason: "주문 수량이 올바르지 않습니다." };
+    return { state, order: null, reason: "주문 수량이 올바르지 않아요." };
   }
   const requested = Math.max(0, Math.floor(quantity));
   const pendingQuantity = state.supplierOrders
@@ -3616,7 +3609,7 @@ export function placeSupplierOrder(
     return {
       state,
       order: null,
-      reason: freeCapacity <= 0 ? "창고 공간이 부족합니다." : "주문할 수량이나 보유 현금이 부족합니다.",
+      reason: freeCapacity <= 0 ? "창고 공간이 부족해요." : "주문할 수량이나 보유 현금이 부족해요.",
     };
   }
 
@@ -3737,7 +3730,7 @@ function createReviews(day: number, rating: number, businessType: BusinessTypeId
   return [0, 1].map((offset) => ({
     author: REVIEW_AUTHORS[(day * 2 + offset) % REVIEW_AUTHORS.length] ?? "손님",
     rating,
-    comment: pool[(day + offset) % pool.length] ?? "방문해 주셔서 감사합니다.",
+    comment: pool[(day + offset) % pool.length] ?? "방문해 주셔서 감사해요.",
   }));
 }
 

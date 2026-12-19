@@ -137,6 +137,7 @@ const expandedPanels = new Set<ExpansionFeatureId>();
 const openReportDays = new Set<number>();
 type StoreTab = "main" | "branch";
 let activeStore: StoreTab = "main";
+const EMPTY_REPORT_TEXT = "아직 영업 기록이 없어요. 첫 영업을 시작해 보세요.";
 
 function getViewedState(): BusinessState {
   if (activeStore === "branch" && state.secondBranch) {
@@ -200,7 +201,7 @@ app.innerHTML = `
       <div class="startup-intro">
         <p class="eyebrow">새 가게 열기</p>
         <h2>어떤 업종으로 창업할까?</h2>
-        <p class="muted">업종마다 시작 자금과 첫 상권, 취급 품목과 원재료가 달라. 원하는 업종을 골라 첫 매장을 열어.</p>
+        <p class="muted">업종마다 시작 자금과 상권, 품목이 달라요. 원하는 업종을 고르세요.</p>
         <span class="seal startup-seal" aria-hidden="true">창업</span>
       </div>
       <div id="startupTypes" class="startup-types"></div>
@@ -215,17 +216,17 @@ app.innerHTML = `
     <div class="startup-card closure-card">
       <div class="startup-intro">
         <p class="eyebrow">영업 종료</p>
-        <h2>사업을 접었습니다</h2>
+        <h2>사업을 접었어요</h2>
         <p id="closureReason" class="muted"></p>
         <span class="seal seal-closed" aria-hidden="true">폐업</span>
       </div>
       <div id="closureSummary" class="hq-summary closure-summary"></div>
       <div>
-        <h3 class="closure-subtitle">다음에는 이렇게 회복해 봐</h3>
+        <h3 class="closure-subtitle">다음에는 이렇게 회복해 보세요</h3>
         <div id="closureRecoveryList" class="recovery-list"></div>
       </div>
       <div class="startup-actions">
-        <small class="hint">새 게임을 시작하면 저장된 경영 기록이 지워져.</small>
+        <small class="hint">새 게임을 시작하면 저장된 기록이 지워져요.</small>
         <button id="restartAfterClosure" class="primary-button" type="button">새 게임 시작</button>
       </div>
     </div>
@@ -335,7 +336,7 @@ app.innerHTML = `
     <div class="screen screen-report" id="reportScreen" data-screen="report" hidden>
       <section class="report-card" id="reportSection">
         <div class="section-heading"><div><p class="eyebrow">영업 일지</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
-        <div id="reportList" class="report-list"><p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p></div>
+        <div id="reportList" class="report-list"><p class="empty-state">${EMPTY_REPORT_TEXT}</p></div>
       </section>
     </div>
     <div class="screen screen-ops" id="opsScreen" data-screen="ops" hidden>
@@ -361,8 +362,8 @@ app.innerHTML = `
         </div>
         <div class="expiry-block">
           <div class="control-label"><span>임박 재료 대응</span><strong>오늘·내일 만료 대상</strong></div>
-          <label class="toggle-row"><input type="checkbox" id="discountExpiring"><span><b>임박 재료 할인</b><small>오늘·내일 만료되는 재료를 쓰는 메뉴를 ${expiryDiscountPercent}% 할인해 팔아. 손님이 늘고 남는 재료를 줄일 수 있어.</small></span></label>
-          <label class="toggle-row"><input type="checkbox" id="emergencyMenuAdjust"><span><b>긴급 메뉴 조정</b><small>재료가 모자라거나 품절된 메뉴의 손님을 다른 판매 가능한 메뉴로 돌려.</small></span></label>
+          <label class="toggle-row"><input type="checkbox" id="discountExpiring"><span><b>임박 재료 할인</b><small>오늘·내일 만료 재료를 쓰는 메뉴를 ${expiryDiscountPercent}% 할인해요.</small></span></label>
+          <label class="toggle-row"><input type="checkbox" id="emergencyMenuAdjust"><span><b>긴급 메뉴 조정</b><small>재료가 부족한 메뉴의 손님을 팔 수 있는 메뉴로 돌려요.</small></span></label>
         </div>
         <div class="section-heading ingredient-heading"><div><p class="eyebrow">재고</p><h2 id="ingredientHeading">식재료 관리</h2></div></div>
         <div id="orderAssistant" class="assistant-block">
@@ -371,20 +372,20 @@ app.innerHTML = `
           <button id="orderRecommended" type="button" class="buy-button" disabled>추천 발주 한 번에</button>
         </div>
         <div class="assistant-block">
-          <div class="control-label"><span>자동 발주 프리셋</span><strong>한 번에 적용</strong></div>
-          <div id="autoPresetButtons" class="preset-buttons" role="group" aria-label="자동 발주 프리셋"></div>
+          <div class="control-label"><span>자동 발주 기준</span><strong>한 번에 적용</strong></div>
+          <div id="autoPresetButtons" class="preset-buttons" role="group" aria-label="자동 발주 기준"></div>
           <p id="autoPresetHint" class="hint"></p>
         </div>
         <div id="ingredientList" class="ingredient-list"></div>
-        <p class="hint">자동 발주를 켜면 매일 영업 시작 전에 재고와 예정 물량의 합이 발주점 이하일 때 공급업체에 미리 결제하고 주문해.</p>
+        <p class="hint">영업 전 재고가 발주점 이하이면 자동으로 미리 주문해요.</p>
         <div class="section-heading supplier-heading"><div><p class="eyebrow">거래처</p><h2>공급업체 주문</h2></div></div>
         <div id="supplierList" class="supplier-list"></div>
-        <p class="hint supplier-hint">단가는 매일 바뀌고, 물가 상승률이 높을수록 공급 단가가 올라. 신뢰도가 낮을수록 납품이 1~2일 늦어질 수 있어. 늦어지면 신뢰도가 더 내려가.</p>
+        <p class="hint supplier-hint">물가가 오르면 단가가 오르고, 신뢰도가 낮으면 납품이 늦어요.</p>
         <div id="supplierOrderList" class="supplier-order-list"></div>
         <div class="control-block">
           <div class="control-label"><span>매장 위생</span><strong id="hygieneControlValue">-</strong></div>
           <div class="kitchen-row"><span>하루 ${HYGIENE_POLICY.dailyDecay}씩 떨어지고, 폐기 시 ${HYGIENE_POLICY.wastePenalty} 더 떨어져</span><button id="cleanStore" class="buy-button">매장 청소 · ${money(HYGIENE_POLICY.cleaningCost)}</button></div>
-          <p class="hint">위생이 낮으면 리뷰 평점과 평판이 내려가. 청소하면 위생이 ${HYGIENE_POLICY.cleaningGain} 올라가.</p>
+          <p class="hint">위생이 낮으면 평점·평판이 내려가고, 청소하면 ${HYGIENE_POLICY.cleaningGain} 올라요.</p>
         </div>
         <div class="control-block">
           <div class="control-label"><span>직원 관리</span><strong id="staffValue">-</strong></div>
@@ -394,20 +395,30 @@ app.innerHTML = `
             <button id="hireService" class="buy-button">홀 직원 채용 · ${money(getStaffRole("service").hiringCost)}</button>
             <button id="hireKitchen" class="buy-button">주방 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}</button>
           </div>
-          <p id="staffHint" class="hint">홀 직원은 손님 응대를, 주방 직원은 조리 시간을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해.</p>
+          <p id="staffHint" class="hint"></p>
         </div>
         <div class="control-block">
           <div class="control-label"><span>매니저</span><strong id="managerValue">-</strong></div>
           <div id="managerPanel" class="manager-panel"></div>
-          <p class="hint">매니저를 고용하면 하루 급여 ${money(MANAGER_POLICY.dailyWage)}이 나가고 자동 운영을 켤 수 있어. 자동 운영 중에는 위생이 ${MANAGER_POLICY.autoCleanThreshold} 미만이면 자동 청소하고, 임박 재료 할인과 긴급 메뉴 조정을 대신 적용해.</p>
+          <p class="hint">고용하면 하루 급여 ${money(MANAGER_POLICY.dailyWage)}, 자동 운영을 켜면 청소·할인·조정을 대신해요.</p>
         </div>
         <div class="control-block">
           <div class="control-label"><span>시설 개선</span><strong id="facilityValue">-</strong></div>
           <div id="facilityList" class="facility-list"></div>
-          <p id="facilityHint" class="hint">좌석은 하루 손님 한도를, 주방은 조리 시간을, 인테리어는 손님 수와 리뷰 평점을 높여.</p>
+          <p id="facilityHint" class="hint"></p>
         </div>
         <button id="openBusiness" class="primary-button">하루 영업 시작</button>
-        <p class="hint bottom-hint">메뉴 가격은 손님 수와 메뉴별 판매 비중에 영향을 줘. 재료가 모자란 메뉴는 판매되지 않아.</p>
+        <p class="hint bottom-hint">가격이 비싸면 손님이 줄고, 재료가 부족한 메뉴는 팔 수 없어요.</p>
+        <details class="rules-more">
+          <summary>운영 규칙 자세히 보기</summary>
+          <ul>
+            <li>자동 발주는 영업 전 재고와 예정 물량을 확인하고 미리 결제해요.</li>
+            <li>공급 단가는 매일 바뀌고, 신뢰도가 낮으면 납품이 1~2일 늦어질 수 있어요.</li>
+            <li>위생은 하루 ${HYGIENE_POLICY.dailyDecay}씩, 폐기 때마다 ${HYGIENE_POLICY.wastePenalty}씩 내려가요.</li>
+            <li>새 직원 숙련도는 ${STAFF_POLICY.newHireSkill}에서 시작하고, 실업률이 낮으면 인건비가 조금 올라요.</li>
+            <li>매니저 자동 운영은 위생이 ${MANAGER_POLICY.autoCleanThreshold} 미만이면 청소·임박 할인·긴급 조정을 처리해요.</li>
+          </ul>
+        </details>
       </section>
       <section class="panel market-panel" id="marketSection">
         <div class="section-heading"><div><p class="eyebrow">동네 시장</p><h2>주변 상권</h2></div></div>
@@ -417,7 +428,7 @@ app.innerHTML = `
         <div class="market-row"><span>매장 위생</span><strong id="hygieneValue">-</strong></div>
         <div class="market-row"><span>서비스 점수</span><strong id="serviceValue">-</strong></div>
         <div class="market-row"><span>예상 대기 시간</span><strong id="waitValue">-</strong></div>
-        <p class="hint">경기와 경쟁 업체 가격은 날짜에 따라 조금씩 변해. 위생·서비스·대기 시간은 리뷰 평점에 반영돼.</p>
+        <p class="hint">경기·경쟁 가격은 매일 바뀌고, 위생·서비스·대기가 평점에 반영돼요.</p>
         <div class="section-heading district-heading"><div><p class="eyebrow">상권</p><h2>상권 선택</h2></div><span class="live-dot" id="districtName">-</span></div>
         <p id="districtDescription" class="hint district-desc">-</p>
         <div class="district-stats">
@@ -427,7 +438,7 @@ app.innerHTML = `
           <div><small>임대료</small><strong id="districtRent">-</strong></div>
         </div>
         <div id="districtList" class="district-list"></div>
-        <p class="hint">상권을 옮기면 이전 비용 ${money(DISTRICT_POLICY.movingCost)}이 들어. 상권마다 유동 인구·소비력·경쟁 강도·임대료가 달라.</p>
+        <p class="hint">상권을 옮기면 이전 비용 ${money(DISTRICT_POLICY.movingCost)}이 들어요.</p>
       </section>
     </div>
   </main>
@@ -451,6 +462,13 @@ const $ = <T extends HTMLElement>(selector: string): T => {
 
 function money(value: number): string {
   return `${Math.round(value * 1_000).toLocaleString("ko-KR")}원`;
+}
+
+function withJosa(word: string, withBatchim: string, withoutBatchim: string): string {
+  const last = word.trim().slice(-1);
+  const code = last.charCodeAt(0);
+  if (code < 0xac00 || code > 0xd7a3) return `${word}${withoutBatchim}`;
+  return `${word}${(code - 0xac00) % 28 === 0 ? withoutBatchim : withBatchim}`;
 }
 
 function formatSignedMoney(value: number): string {
@@ -563,7 +581,7 @@ function renderSuppliers(store: BusinessState): string {
 
 function renderSupplierOrders(store: BusinessState): string {
   const pending = store.supplierOrders.filter((order) => order.status === "pending");
-  if (!pending.length) return '<p class="empty-state">예약된 납품이 없어.</p>';
+      if (!pending.length) return '<p class="empty-state">예약된 납품이 없어요.</p>';
   return pending.map((order) => {
     const supplierName = getModuleSupplierName(store.businessType, order.supplierId);
     const ingredientName = getModuleIngredientName(store.businessType, order.ingredientId);
@@ -822,7 +840,7 @@ function renderFinancePanel(): string {
       <div class="finance-loan">
         <div class="branch-top"><strong>대출 잔액 ${money(loan.principal)}</strong><span>${loan.borrowedOn}일차 대출 · 하루 이자 ${money(dailyInterest)}</span></div>
         <small>기준 금리 ${state.macro.interestRate.toFixed(2)}% 반영 · 하루 이자율 ${(effectiveRate * 100).toFixed(3)}%</small>
-        <label class="toggle-row"><input type="checkbox" data-toggle-auto-repay ${finance.autoRepay ? "checked" : ""}><span><b>매일 자동 상환</b><small>하루 영업이 끝나면 현금 ${money(FINANCE_POLICY.autoRepayReserve)}을 남기고 남는 현금으로 대출을 갚아.</small></span></label>
+        <label class="toggle-row"><input type="checkbox" data-toggle-auto-repay ${finance.autoRepay ? "checked" : ""}><span><b>매일 자동 상환</b><small>영업 후 ${money(FINANCE_POLICY.autoRepayReserve)}을 남기고 남는 현금으로 대출을 갚아요.</small></span></label>
         <div class="finance-open-row">
           <input id="repayAmount" type="number" min="500000" step="100000" value="500000" aria-label="상환 금액(원)">
           <button class="buy-button" data-repay-loan>대출 상환</button>
@@ -836,17 +854,17 @@ function renderFinancePanel(): string {
           <input id="loanAmount" type="number" min="${FINANCE_POLICY.minLoan * 1_000}" max="${limit * 1_000}" step="500000" value="2000000" aria-label="대출 금액(원)">
           <button class="buy-button" data-take-loan>대출 받기</button>
         </div>
-        <small>하루 이자율 ${(effectiveRate * 100).toFixed(3)}% (기준 금리 ${state.macro.interestRate.toFixed(2)}% 반영). 이자는 매일 비용으로 빠지고 세금 계산에서 차감돼.</small>
+        <small>하루 이자율 ${(effectiveRate * 100).toFixed(3)}% · 이자는 매일 비용으로 빠지고 세금에서 차감돼요.</small>
       </div>
     `;
   const module = getIndustryModule(state.businessType);
   const accounting = latest ? getAccountingSummary(latest) : null;
   const accountingTable = accounting
     ? renderFinanceTable(buildAccountingRows(accounting, module), "손익 항목", "최근 영업")
-    : '<p class="empty-state">하루 영업을 시작하면 공통 손익 계산이 기록돼.</p>';
+    : '<p class="empty-state">하루 영업을 마치면 손익이 기록돼요.</p>';
   const flowTable = latest
     ? renderFinanceTable(buildCashFlowRows(latest), "현금 흐름 항목", "최근 영업")
-    : '<p class="empty-state">하루 영업을 시작하면 현금 흐름이 기록돼.</p>';
+    : '<p class="empty-state">하루 영업을 마치면 현금 흐름이 기록돼요.</p>';
   return `
     <div class="hq-summary">
       <div><small>대출 한도</small><strong>${money(limit)}</strong></div>
@@ -859,7 +877,7 @@ function renderFinancePanel(): string {
     </div>
     <div class="finance-tables">
       <section class="hq-card finance-flow">
-        <div class="branch-top"><strong>공통 손익 계산</strong><span>${escapeHtml(module.operationName)} · 최근 본점 영업</span></div>
+        <div class="branch-top"><strong>손익 요약</strong><span>${escapeHtml(module.operationName)} · 최근 본점 영업</span></div>
         ${accountingTable}
       </section>
       <section class="hq-card finance-flow">
@@ -896,8 +914,8 @@ function renderAcquisitionPanel(): string {
     `;
   }).join("");
   const note = state.headquarters.established
-    ? "인수한 자회사는 매일 수익을 내고 물류 단계와 브랜드 평판이 높을수록 수익이 늘어."
-    : "기업 인수는 본사를 설립한 뒤 시작할 수 있어.";
+    ? "자회사는 매일 수익을 내고, 물류 단계와 평판이 높을수록 수익이 늘어요."
+    : "기업 인수는 본사를 설립한 뒤 시작할 수 있어요.";
   return `
     <div class="hq-summary">
       <div><small>자회사</small><strong>${acquisition.subsidiaries.length}곳</strong></div>
@@ -940,8 +958,8 @@ function renderRegionPanel(): string {
     `;
   }).join("");
   const note = state.headquarters.established
-    ? "물가는 공급 단가, 기준 금리는 대출 이자, 실업률은 인건비에 반영돼. 진출한 지역·국가 시장은 매일 수익을 내고 GDP 성장률·소비자 심리·물류 단계에 따라 실적이 달라져."
-    : "지역·국가 시장 진출은 본사를 설립한 뒤 시작할 수 있어. 물가는 공급 단가, 기준 금리는 대출 이자, 실업률은 인건비에 반영돼.";
+    ? "거시 지표는 공급 단가·이자·인건비에 반영되고, 진출 시장은 매일 수익을 내요."
+    : "본사를 설립하면 진출할 수 있어요. 물가·금리·실업률은 비용에 반영돼요.";
   return `
     <div class="hq-summary">
       <div><small>경기 국면</small><strong>${phaseLabels[macro.phase]}</strong></div>
@@ -972,9 +990,9 @@ function renderFranchisePanel(): string {
   if (!franchise.established) {
     return `
       <div class="hq-card">
-        <p class="hint">본사를 세운 뒤 프랜차이즈를 시작하면 가맹점을 모집하고 매일 매출의 로열티를 받을 수 있어. 설립비는 ${money(FRANCHISE_POLICY.openingCost)}이야.</p>
+        <p class="hint">프랜차이즈 설립비 ${money(FRANCHISE_POLICY.openingCost)} · 열면 매일 로열티를 받아요.</p>
         <button class="buy-button" data-establish-franchise ${state.headquarters.established ? "" : "disabled"}>프랜차이즈 설립 · ${money(FRANCHISE_POLICY.openingCost)}</button>
-        <small>${state.headquarters.established ? "가맹점을 모집하면 가맹비를 받고 매일 로열티가 들어와." : "본사를 먼저 설립해야 프랜차이즈를 시작할 수 있어."}</small>
+        <small>${state.headquarters.established ? "가맹점을 모집하면 가맹비와 매일 로열티를 받아요." : "본사를 먼저 설립해야 프랜차이즈를 열 수 있어요."}</small>
       </div>
     `;
   }
@@ -1016,11 +1034,11 @@ function renderFranchisePanel(): string {
         </select>
         <button class="buy-button" data-recruit-franchisee ${canRecruit ? "" : "disabled"}>가맹점 모집 · ${money(FRANCHISE_POLICY.recruitingCost)}</button>
       </div>
-      <small class="hint">가맹점은 계약 시 가맹비 ${money(FRANCHISE_POLICY.franchiseFee)}를 내고 매일 매출의 ${ratePercent}%를 로열티로 내. 만족도가 ${FRANCHISE_POLICY.leaveThreshold} 미만이면 계약이 끝나. 로열티를 낮추거나 물류 투자로 만족도를 높여.</small>
+      <small class="hint">가맹비 ${money(FRANCHISE_POLICY.franchiseFee)} · 로열티 ${ratePercent}% · 만족도 ${FRANCHISE_POLICY.leaveThreshold} 미만이면 계약이 끝나요.</small>
       <small class="hint">누적 가맹비 수입 ${money(franchise.totalFees)} · 누적 모집비 ${money(franchise.totalRecruitingCosts)}</small>
     </div>
     <div class="franchise-list">
-      ${items || '<p class="empty-state">아직 가맹점이 없어. 상권을 고르고 가맹점을 모집해 봐.</p>'}
+      ${items || '<p class="empty-state">아직 가맹점이 없어요. 상권을 골라 모집해 보세요.</p>'}
     </div>
   `;
 }
@@ -1029,9 +1047,9 @@ function renderHqPanel(): string {
   if (!state.headquarters.established) {
     return `
       <div class="hq-card">
-        <p class="hint">두 번째 매장을 연 뒤 본사를 설립하면 공동 구매와 물류 투자를 할 수 있어. 설립비는 ${money(HEADQUARTERS_POLICY.openingCost)}이야.</p>
+        <p class="hint">본사 설립비 ${money(HEADQUARTERS_POLICY.openingCost)} · 2호점을 열면 세울 수 있어요.</p>
         <button class="buy-button" data-establish-hq ${state.secondBranch ? "" : "disabled"}>본사 설립 · ${money(HEADQUARTERS_POLICY.openingCost)}</button>
-        <small>${state.secondBranch ? "본사를 세우면 공동 구매와 물류 시설을 단계별로 투자할 수 있어." : "2호점을 먼저 개설해야 본사를 설립할 수 있어."}</small>
+        <small>${state.secondBranch ? "본사를 세우면 공동 구매와 물류 시설에 투자할 수 있어요." : "2호점을 먼저 열어야 본사를 세울 수 있어요."}</small>
       </div>
     `;
   }
@@ -1056,7 +1074,7 @@ function renderBranchPanel(): string {
   if (!branch) {
     return `
       <div class="branch-opening">
-        <p class="hint">두 번째 매장을 열면 다른 상권에서 독립된 재고·직원·시설로 함께 영업해. 개설비는 ${money(SECOND_STORE_POLICY.openingCost)}이야. 자동 발주와 임박 할인, 긴급 메뉴 조정이 기본으로 켜져 있어.</p>
+        <p class="hint">개설비 ${money(SECOND_STORE_POLICY.openingCost)} · 다른 상권에서 독립 재고·직원·시설로 영업해요.</p>
         <div class="branch-open-row">
           <select id="branchDistrict" aria-label="2호점 상권">
             ${DISTRICTS.map((district) => `<option value="${district.id}" ${district.id === STARTING_DISTRICT_ID ? "selected" : ""}>${escapeHtml(district.name)} (임대 ${money(district.dailyRent)})</option>`).join("")}
@@ -1083,7 +1101,7 @@ function renderBranchPanel(): string {
         plRow("세금", money(latest.tax)),
         plRow("영업 순이익", formatSignedMoney(latest.netProfit), true),
       ].join("")
-    : '<p class="empty-state">아직 2호점 영업 기록이 없어.</p>';
+    : '<p class="empty-state">아직 2호점 영업 기록이 없어요.</p>';
   return `
     <div class="branch-summary">
       <div><small>본점 최근 순이익</small><strong class="${mainClass}">${mainLatest ? formatSignedMoney(mainLatest.netProfit) : "-"}</strong><small>누적 ${formatSignedMoney(state.totalNetProfit)}</small></div>
@@ -1100,7 +1118,7 @@ function renderManager(store: BusinessState): string {
   if (!store.manager) {
     return `
       <div class="manager-empty">
-        <small>아직 매니저가 없어. 고용비 ${money(MANAGER_POLICY.hiringCost)} · 하루 급여 ${money(MANAGER_POLICY.dailyWage)}</small>
+        <small>아직 매니저가 없어요. 고용비 ${money(MANAGER_POLICY.hiringCost)} · 하루 급여 ${money(MANAGER_POLICY.dailyWage)}</small>
         <button class="buy-button" data-hire-manager>매니저 고용 · ${money(MANAGER_POLICY.hiringCost)}</button>
       </div>
     `;
@@ -1109,7 +1127,7 @@ function renderManager(store: BusinessState): string {
   return `
     <div class="manager-card">
       <div class="manager-top"><strong>${escapeHtml(store.manager.name)} 매니저</strong><small>하루 ${money(store.manager.dailyWage)} · ${store.manager.hiredOn}일차 고용</small></div>
-      <label class="toggle-row"><input type="checkbox" data-toggle-auto-manage ${store.autoManage ? "checked" : ""}><span><b>매장 자동 운영</b><small>${active ? `자동 운영 중: 위생이 ${MANAGER_POLICY.autoCleanThreshold} 미만이면 자동 청소하고, 할인·긴급 조정을 자동 적용해.` : "켜면 매니저가 청소와 임박 재료 할인, 긴급 메뉴 조정을 대신 처리해."}</small></span></label>
+      <label class="toggle-row"><input type="checkbox" data-toggle-auto-manage ${store.autoManage ? "checked" : ""}><span><b>매장 자동 운영</b><small>${active ? `자동 운영 중: 위생이 ${MANAGER_POLICY.autoCleanThreshold} 미만이면 청소·할인·긴급 조정을 처리해요.` : "켜면 매니저가 청소·임박 할인·긴급 조정을 대신해요."}</small></span></label>
       <button class="menu-delete" data-dismiss-manager>매니저 해고</button>
     </div>
   `;
@@ -1141,17 +1159,17 @@ function renderFacilities(store: BusinessState): string {
   return `
     <article class="facility-item">
       <div class="facility-top"><strong>${module.seatLabel} · ${seat.name}</strong><span>기본 ${seat.seats} · 하루 ${getSeatCapacity(store)}${module.customerUnit}</span></div>
-      <small>${module.seatLabel}가 많을수록 하루에 받을 수 있는 ${module.customerLabel}이 늘어.</small>
+      <small>${withJosa(module.seatLabel, "이", "가")} 많을수록 하루 ${module.customerLabel} 한도가 늘어요.</small>
       <button class="buy-button" data-upgrade-facility="seat" ${nextSeat ? "" : "disabled"}>${nextSeat ? `${nextSeat.name} · ${money(nextSeat.upgradeCost)}` : "최고 단계"}</button>
     </article>
     <article class="facility-item">
       <div class="facility-top"><strong>${module.kitchenLabel} · ${kitchen.name}</strong><span>하루 ${getKitchenCapacity(store)}분</span></div>
-      <small>${module.prepLabel} 처리 한도를 늘려. 전담 직원을 더 두면 시간이 더 늘어.</small>
+      <small>${module.prepLabel} 처리 한도가 늘어요.</small>
       <button class="buy-button" data-upgrade-facility="kitchen" ${nextKitchen ? "" : "disabled"}>${nextKitchen ? `${nextKitchen.name} · ${money(nextKitchen.upgradeCost)}` : "최고 단계"}</button>
     </article>
     <article class="facility-item">
       <div class="facility-top"><strong>${module.interiorLabel} · ${interior.name}</strong><span>${module.customerLabel} +${Math.round(interior.demandBonus * 100)}% · 리뷰 +${interior.reviewBonus.toFixed(1)}</span></div>
-      <small>${module.customerLabel}이 늘고 리뷰 평점이 올라가.</small>
+      <small>${module.customerLabel} 수요와 리뷰 평점이 높아져요.</small>
       <button class="buy-button" data-upgrade-facility="interior" ${nextInterior ? "" : "disabled"}>${nextInterior ? `${nextInterior.name} · ${money(nextInterior.upgradeCost)}` : "최고 단계"}</button>
     </article>
   `;
@@ -1217,7 +1235,7 @@ function renderGoalPanel(goals: GoalProgress[]): string {
     : `
       <div class="goal-current all-done">
         <div class="goal-current-top"><span class="goal-step">모든 목표 달성</span><strong>기업 확장 완료</strong></div>
-        <p class="hint">준비된 단계별 목표를 모두 달성했어. 이제 원하는 대로 매장과 기업을 키워 봐.</p>
+        <p class="hint">모든 목표를 달성했어요. 이제 마음껏 키워 보세요.</p>
       </div>
     `;
   const list = goals
@@ -1237,7 +1255,7 @@ function renderGoalPanel(goals: GoalProgress[]): string {
 
 function renderRecoveryList(tips: RecoveryTip[]): string {
   if (!tips.length) {
-    return '<p class="empty-state">지금은 바로 조치할 회복 항목이 없어. 현금과 고정비를 계속 지켜봐.</p>';
+    return '<p class="empty-state">지금은 조치할 회복 항목이 없어요.</p>';
   }
   return tips
     .map(
@@ -1312,7 +1330,7 @@ function renderQuickControls(store: BusinessState): void {
     orderButton.disabled = state.cash <= 0 || state.closedOn !== null;
   } else {
     costLabel.textContent = "발주 불필요";
-    orderText.textContent = "예상 손님과 재고를 계산했을 때 지금 발주할 재료가 없어요.";
+    orderText.textContent = "지금 발주할 재료가 없어요.";
     orderButton.disabled = true;
   }
 
@@ -1327,7 +1345,7 @@ function renderQuickControls(store: BusinessState): void {
   ).join("");
   const presetHint = $<HTMLElement>("#autoPresetHint");
   const activeDescription = AUTO_ORDER_PRESETS.find((preset) => preset.id === activePreset)?.description;
-  presetHint.textContent = activeDescription ?? "프리셋을 고르면 모든 재료의 자동 발주 기준과 수량을 한 번에 맞춰요.";
+  presetHint.textContent = activeDescription ?? "기준을 고르면 모든 재료의 발주점과 수량을 한 번에 맞춰요.";
 }
 
 function renderTodoPanel(goals: GoalProgress[], store: BusinessState): void {
@@ -1341,7 +1359,7 @@ function renderTodoPanel(goals: GoalProgress[], store: BusinessState): void {
     guide.hidden = false;
     guide.innerHTML = `
       <div class="guide-head"><span class="guide-tag">첫 목표까지</span><strong class="guide-title">${escapeHtml(firstGoal.title)}</strong></div>
-      <p class="guide-text">${escapeHtml(firstGoal.description)} ${ready ? "준비가 끝났어요. 이제 <b>영업 시작</b>만 누르면 돼요!" : "아래 할 일을 하나씩 확인해 보세요."}</p>
+      <p class="guide-text">${escapeHtml(firstGoal.description)}${ready ? " 이제 <b>하루 영업 시작</b>만 누르면 돼요." : ""}</p>
     `;
   } else {
     guide.hidden = true;
@@ -1366,7 +1384,7 @@ function renderTodoPanel(goals: GoalProgress[], store: BusinessState): void {
       <span class="todo-check todo-play" aria-hidden="true">▶</span>
       <div class="todo-copy">
         <strong>하루 영업 시작<span class="todo-state">할 일</span></strong>
-        <small>준비가 끝났으면 오늘 영업을 시작하세요. 영업을 마치면 결과와 목표 진행이 기록돼요.</small>
+        <small>영업을 마치면 결과와 목표 진행이 기록돼요.</small>
       </div>
       <button type="button" class="buy-button todo-open-button" data-todo-open ${state.closedOn !== null ? "disabled" : ""}>영업 시작</button>
     </article>
@@ -1443,7 +1461,7 @@ function render(options: { save?: boolean } = {}): void {
   const view = getViewedState();
   const sceneModule = getIndustryModule(view.businessType);
   $("#sceneTitle").textContent = view.businessName;
-  $("#businessTypeCaption").textContent = `${getBusinessType(view.businessType).name} · ${sceneModule.operationName}`;
+  $("#businessTypeCaption").textContent = sceneModule.operationName;
   $("#introTitle").textContent = module.introTitle;
   $("#introDescription").textContent = module.introDescription;
   $("#menuHeading").textContent = module.productManagementLabel;
@@ -1462,8 +1480,8 @@ function render(options: { save?: boolean } = {}): void {
   $("#brandAverageRating").textContent =
     state.brandReviewCount > 0 ? `${getBrandAverageRating(state).toFixed(1)} / 5` : "아직 없음";
   $("#gradeNextText").textContent = nextGrade
-    ? `${nextGrade.name}까지 평판 ${Math.max(0, nextGrade.minReputation - state.reputation).toFixed(1)} 남았어. 다음 등급 혜택은 ${module.customerLabel} +${Math.round(nextGrade.demandBonus * 100)}%, 리뷰 평점 +${nextGrade.reviewBonus.toFixed(1)}이야.`
-    : "최고 등급이야. 브랜드 평판을 유지해.";
+    ? `${nextGrade.name}까지 평판 ${Math.max(0, nextGrade.minReputation - state.reputation).toFixed(1)} 남음 · 혜택 ${module.customerLabel} +${Math.round(nextGrade.demandBonus * 100)}%, 평점 +${nextGrade.reviewBonus.toFixed(1)}`
+    : "최고 등급이에요. 평판을 유지해 보세요.";
   const rangeStart = grade.minReputation;
   const rangeEnd = nextGrade ? nextGrade.minReputation : 100;
   const progress = rangeEnd > rangeStart ? ((state.reputation - rangeStart) / (rangeEnd - rangeStart)) * 100 : 100;
@@ -1501,7 +1519,7 @@ function render(options: { save?: boolean } = {}): void {
   const serviceRole = getStaffRoleName(view.businessType, "service");
   const kitchenRole = getStaffRoleName(view.businessType, "kitchen");
   $("#staffSummary").textContent = `총 ${staffSummary.headcount}명 · 하루 인건비 ${money(staffSummary.totalDailyWage)} · 평균 숙련도 ${staffSummary.averageSkill.toFixed(1)} · 평균 만족도 ${staffSummary.averageSatisfaction.toFixed(1)} (${serviceRole} ${staffSummary.serviceCount}명 · ${kitchenRole} ${staffSummary.kitchenCount}명)`;
-  $("#staffHint").textContent = `${serviceRole} 직원은 ${module.customerLabel} 응대와 현장 운영을, ${kitchenRole} 직원은 ${module.prepLabel} 처리량을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해. 실업률이 낮을수록 실제 인건비가 조금 더 들어.`;
+  $("#staffHint").textContent = `${serviceRole} 직원은 ${module.customerLabel} 응대, ${kitchenRole} 직원은 ${module.prepLabel} 처리량을 늘려요.`;
   $<HTMLButtonElement>("#hireService").textContent = `${serviceRole} 직원 채용 · ${money(getStaffRole("service").hiringCost)}`;
   $<HTMLButtonElement>("#hireKitchen").textContent = `${kitchenRole} 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}`;
   const staffFull = view.employees.length >= STAFF_POLICY.maxStaff;
@@ -1548,7 +1566,7 @@ function render(options: { save?: boolean } = {}): void {
   $("#supplierOrderList").innerHTML = renderSupplierOrders(view);
   $("#reportList").innerHTML = state.history.length
     ? state.history.slice(0, 7).map(renderReport).join("")
-    : '<p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p>';
+    : `<p class="empty-state">${EMPTY_REPORT_TEXT}</p>`;
   const health = getFinancialHealth(state);
   const recoveryTips = getRecoveryAdvice(state);
   const goalProgress = getGoalProgress(state);
@@ -1578,7 +1596,7 @@ function render(options: { save?: boolean } = {}): void {
   const kitchen = getKitchenEquipment(view);
   const interior = getInteriorUpgrade(view);
   $("#facilityValue").textContent = `${module.seatLabel} ${seat.level} · ${module.kitchenLabel} ${kitchen.level} · ${module.interiorLabel} ${interior.level}`;
-  $("#facilityHint").textContent = `${module.seatLabel}: 하루 ${module.customerLabel} 한도, ${module.kitchenLabel}: ${module.prepLabel} 처리 시간, ${module.interiorLabel}: 수요와 리뷰 평점을 높여.`;
+  $("#facilityHint").textContent = `${withJosa(module.seatLabel, "은", "는")} ${module.customerLabel} 한도, ${withJosa(module.kitchenLabel, "은", "는")} 처리 시간, ${withJosa(module.interiorLabel, "은", "는")} 수요·평점을 높여요.`;
   $("#facilityList").innerHTML = renderFacilities(view);
   const sceneModel = buildStoreSceneModel(view, {
     storeLabel: activeStore === "branch" ? "2호점" : "본점",
@@ -1613,7 +1631,7 @@ function getSaveStorage(): Storage | null {
 function readSavedGame(): SaveLoadResult {
   const storage = getSaveStorage();
   if (!storage) {
-    return { ok: false, reason: "unreadable", message: "브라우저 저장소를 사용할 수 없습니다." };
+    return { ok: false, reason: "unreadable", message: "브라우저 저장소를 사용할 수 없어요." };
   }
   return loadSave(storage);
 }
@@ -1634,13 +1652,13 @@ function showSaveStatus(label: string, detail: string, isError = false): void {
   }
   const time = formatSaveTime(detail);
   status.textContent = time ? `${label} · ${time}` : label;
-  status.title = "이 브라우저에 자동 저장됩니다.";
+  status.title = "이 브라우저에 자동 저장돼요.";
 }
 
 function persistState(): void {
   const storage = getSaveStorage();
   if (!storage) {
-    showSaveStatus("저장 사용 불가", "브라우저 저장소를 사용할 수 없습니다.", true);
+    showSaveStatus("저장 사용 불가", "브라우저 저장소를 사용할 수 없어요.", true);
     return;
   }
   const result = writeSave(storage, state);
@@ -1717,7 +1735,7 @@ $("#menuList").addEventListener("click", (event) => {
     if (!menuId) return;
     const result = mutateActiveStore((store) => removeMenu(store, menuId));
     showMenuNotice(
-      result.removed ? "메뉴를 삭제했습니다." : result.reason ?? "메뉴를 삭제할 수 없어.",
+      result.removed ? "메뉴를 삭제했어요." : result.reason ?? "메뉴를 삭제할 수 없어요.",
       !result.removed,
     );
     render();
@@ -1745,7 +1763,7 @@ $("#developMenu").addEventListener("click", () => {
     }),
   );
   if (!result.menu) {
-    showMenuNotice(result.reason ?? "메뉴를 개발할 수 없어.", true);
+    showMenuNotice(result.reason ?? "메뉴를 개발할 수 없어요.", true);
     return;
   }
   nameInput.value = "";
@@ -1753,7 +1771,7 @@ $("#developMenu").addEventListener("click", () => {
     input.value = "0";
   });
   updateMenuCostPreview();
-  showMenuNotice(`새 메뉴 "${result.menu.name}"을(를) 개발했습니다.`);
+  showMenuNotice(`새 메뉴 "${result.menu.name}" 개발 완료`);
   render();
 });
 
@@ -1767,7 +1785,7 @@ $("#ingredientList").addEventListener("click", (event) => {
   const ingredientId = button.dataset.buyIngredient as IngredientId | undefined;
   if (!ingredientId) return;
   const result = mutateActiveStore((store) => buyIngredient(store, ingredientId));
-  showMessage(result.purchased ? `${result.purchased}${getModuleIngredientUnit(state.businessType, ingredientId)} 구매 완료` : "구매할 수 없어.");
+  showMessage(result.purchased ? `${result.purchased}${getModuleIngredientUnit(state.businessType, ingredientId)} 구매했어요.` : "구매할 수 없어요.");
   render();
 });
 
@@ -1782,9 +1800,9 @@ $("#ingredientList").addEventListener("click", (event) => {
   if (result.order) {
     const supplier = SUPPLIERS.find((item) => item.id === result.order!.supplierId);
     const delayText = result.order.delayDays > 0 ? ` (${result.order.delayDays}일 지연 예상)` : "";
-    showMessage((supplier ? getModuleSupplierName(state.businessType, supplier.id) : "공급업체") + " 주문 완료 · " + result.order.arrivesOn + "일차 도착" + delayText);
+    showMessage((supplier ? getModuleSupplierName(state.businessType, supplier.id) : "공급업체") + "에 주문했어요 · " + result.order.arrivesOn + "일차 도착" + delayText);
   } else {
-    showMessage(result.reason ?? "주문할 수 없어.");
+    showMessage(result.reason ?? "주문할 수 없어요.");
   }
   render();
 });
@@ -1838,7 +1856,7 @@ $("#facilityList").addEventListener("click", (event) => {
         ? upgradeInterior(store)
         : upgradeKitchen(store),
   );
-  if (!result.upgraded) showMessage(result.reason ?? "시설을 개선할 수 없어.");
+  if (!result.upgraded) showMessage(result.reason ?? "시설을 개선할 수 없어요.");
   render();
 });
 
@@ -1850,7 +1868,7 @@ $("#districtList").addEventListener("click", (event) => {
   const districtId = button.dataset.moveDistrict as DistrictId | undefined;
   if (!districtId) return;
   const result = mutateActiveStore((store) => moveDistrict(store, districtId));
-  if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어.");
+  if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어요.");
   render();
 });
 
@@ -1862,7 +1880,7 @@ $("#financePanel").addEventListener("click", (event) => {
     const amount = Number(input?.value ?? 0) / 1_000;
     const result = takeLoan(state, amount);
     state = result.state;
-    if (!result.taken) showMessage(result.reason ?? "대출을 받을 수 없어.");
+    if (!result.taken) showMessage(result.reason ?? "대출을 받을 수 없어요.");
     render();
     return;
   }
@@ -1871,7 +1889,7 @@ $("#financePanel").addEventListener("click", (event) => {
     const amount = Number(input?.value ?? 0) / 1_000;
     const result = repayLoan(state, amount);
     state = result.state;
-    if (result.repaid <= 0) showMessage(result.reason ?? "대출을 상환할 수 없어.");
+    if (result.repaid <= 0) showMessage(result.reason ?? "대출을 상환할 수 없어요.");
     render();
   }
 });
@@ -1881,7 +1899,7 @@ $("#financePanel").addEventListener("change", (event) => {
   if (!(target instanceof HTMLInputElement) || !target.matches("[data-toggle-auto-repay]")) return;
   const result = setAutoRepay(state, target.checked);
   state = result.state;
-  if (!result.updated) showMessage(result.reason ?? "자동 상환 설정을 바꿀 수 없어.");
+  if (!result.updated) showMessage(result.reason ?? "자동 상환 설정을 바꿀 수 없어요.");
   render();
 });
 
@@ -1895,10 +1913,10 @@ $("#acquisitionPanel").addEventListener("click", (event) => {
   const result = acquireCompany(state, companyId);
   state = result.state;
   if (!result.acquired) {
-    showMessage(result.reason ?? "기업을 인수할 수 없어.");
+    showMessage(result.reason ?? "기업을 인수할 수 없어요.");
   } else {
     showMessage(
-      `${result.subsidiary?.name ?? "기업"} 인수 완료 · ${money(result.subsidiary?.purchasePrice ?? 0)}`,
+      `${result.subsidiary?.name ?? "기업"} 인수했어요 · ${money(result.subsidiary?.purchasePrice ?? 0)}`,
     );
   }
   render();
@@ -1914,11 +1932,11 @@ $("#regionPanel").addEventListener("click", (event) => {
   const result = enterRegionMarket(state, regionId);
   state = result.state;
   if (!result.entered) {
-    showMessage(result.reason ?? "시장에 진출할 수 없어.");
+    showMessage(result.reason ?? "시장에 진출할 수 없어요.");
   } else {
     const region = MARKET_REGIONS.find((item) => item.id === regionId);
     showMessage(
-      `${region?.name ?? "시장"} 진출 완료 · ${money(region?.entryCost ?? 0)}`,
+      `${region?.name ?? "시장"}에 진출했어요 · ${money(region?.entryCost ?? 0)}`,
     );
   }
   render();
@@ -1930,7 +1948,7 @@ $("#franchisePanel").addEventListener("click", (event) => {
   if (target.closest("[data-establish-franchise]")) {
     const result = establishFranchise(state);
     state = result.state;
-    if (!result.established) showMessage(result.reason ?? "프랜차이즈를 설립할 수 없어.");
+    if (!result.established) showMessage(result.reason ?? "프랜차이즈를 설립할 수 없어요.");
     render();
     return;
   }
@@ -1940,7 +1958,7 @@ $("#franchisePanel").addEventListener("click", (event) => {
     if (!Number.isFinite(delta)) return;
     const result = setRoyaltyRate(state, state.franchise.royaltyRate + delta);
     state = result.state;
-    if (!result.updated) showMessage(result.reason ?? "로열티 비율을 바꿀 수 없어.");
+    if (!result.updated) showMessage(result.reason ?? "로열티 비율을 바꿀 수 없어요.");
     render();
     return;
   }
@@ -1949,7 +1967,7 @@ $("#franchisePanel").addEventListener("click", (event) => {
     const districtId = (select?.value ?? STARTING_DISTRICT_ID) as DistrictId;
     const result = recruitFranchisee(state, districtId);
     state = result.state;
-    if (!result.recruited) showMessage(result.reason ?? "가맹점을 모집할 수 없어.");
+    if (!result.recruited) showMessage(result.reason ?? "가맹점을 모집할 수 없어요.");
     render();
     return;
   }
@@ -1959,7 +1977,7 @@ $("#franchisePanel").addEventListener("click", (event) => {
     if (!franchiseeId) return;
     const result = terminateFranchisee(state, franchiseeId);
     state = result.state;
-    if (!result.terminated) showMessage(result.reason ?? "가맹점 계약을 해지할 수 없어.");
+    if (!result.terminated) showMessage(result.reason ?? "가맹점 계약을 해지할 수 없어요.");
     render();
   }
 });
@@ -1970,14 +1988,14 @@ $("#hqPanel").addEventListener("click", (event) => {
   if (target.closest("[data-establish-hq]")) {
     const result = establishHeadquarters(state);
     state = result.state;
-    if (!result.established) showMessage(result.reason ?? "본사를 설립할 수 없어.");
+    if (!result.established) showMessage(result.reason ?? "본사를 설립할 수 없어요.");
     render();
     return;
   }
   if (target.closest("[data-upgrade-logistics]")) {
     const result = upgradeLogistics(state);
     state = result.state;
-    if (!result.upgraded) showMessage(result.reason ?? "물류 시설을 투자할 수 없어.");
+    if (!result.upgraded) showMessage(result.reason ?? "물류 시설에 투자할 수 없어요.");
     render();
   }
 });
@@ -1990,7 +2008,7 @@ $("#branchPanel").addEventListener("click", (event) => {
   const districtId = (select?.value ?? STARTING_DISTRICT_ID) as DistrictId;
   const result = openSecondBranch(state, districtId);
   state = result.state;
-  if (!result.opened) showMessage(result.reason ?? "2호점을 개설할 수 없어.");
+  if (!result.opened) showMessage(result.reason ?? "2호점을 개설할 수 없어요.");
   render();
 });
 
@@ -1999,13 +2017,13 @@ $("#managerPanel").addEventListener("click", (event) => {
   if (!(target instanceof HTMLElement)) return;
   if (target.closest("[data-hire-manager]")) {
     const result = mutateActiveStore((store) => hireManager(store));
-    if (!result.hired) showMessage(result.reason ?? "매니저를 고용할 수 없어.");
+    if (!result.hired) showMessage(result.reason ?? "매니저를 고용할 수 없어요.");
     render();
     return;
   }
   if (target.closest("[data-dismiss-manager]")) {
     const result = mutateActiveStore((store) => dismissManager(store));
-    if (!result.dismissed) showMessage(result.reason ?? "매니저를 해고할 수 없어.");
+    if (!result.dismissed) showMessage(result.reason ?? "매니저를 해고할 수 없어요.");
     render();
   }
 });
@@ -2014,13 +2032,13 @@ $("#managerPanel").addEventListener("change", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement) || !target.matches("[data-toggle-auto-manage]")) return;
   const result = mutateActiveStore((store) => setAutoManage(store, target.checked));
-  if (!result.updated) showMessage(result.reason ?? "자동 운영을 바꿀 수 없어.");
+  if (!result.updated) showMessage(result.reason ?? "자동 운영을 바꿀 수 없어요.");
   render();
 });
 
 $("#cleanStore").addEventListener("click", () => {
   const result = mutateActiveStore((store) => cleanStore(store));
-  if (!result.cleaned) showMessage(result.reason ?? "청소할 수 없어.");
+  if (!result.cleaned) showMessage(result.reason ?? "청소할 수 없어요.");
   render();
 });
 
@@ -2042,7 +2060,7 @@ $("#staffList").addEventListener("click", (event) => {
     const employeeId = trainButton.dataset.trainStaff;
     if (!employeeId) return;
     const result = mutateActiveStore((store) => trainEmployee(store, employeeId));
-    if (!result.trained) showMessage(result.reason ?? "교육할 수 없어.");
+    if (!result.trained) showMessage(result.reason ?? "교육할 수 없어요.");
     render();
     return;
   }
@@ -2051,20 +2069,20 @@ $("#staffList").addEventListener("click", (event) => {
     const employeeId = dismissButton.dataset.dismissStaff;
     if (!employeeId) return;
     const result = mutateActiveStore((store) => dismissEmployee(store, employeeId));
-    if (!result.dismissed) showMessage(result.reason ?? "해고할 수 없어.");
+    if (!result.dismissed) showMessage(result.reason ?? "해고할 수 없어요.");
     render();
   }
 });
 
 $("#hireService").addEventListener("click", () => {
   const result = mutateActiveStore((store) => hireEmployee(store, "service"));
-  if (!result.employee) showMessage(result.reason ?? "채용할 수 없어.");
+  if (!result.employee) showMessage(result.reason ?? "채용할 수 없어요.");
   render();
 });
 
 $("#hireKitchen").addEventListener("click", () => {
   const result = mutateActiveStore((store) => hireEmployee(store, "kitchen"));
-  if (!result.employee) showMessage(result.reason ?? "채용할 수 없어.");
+  if (!result.employee) showMessage(result.reason ?? "채용할 수 없어요.");
   render();
 });
 
@@ -2089,8 +2107,8 @@ $("#repeatYesterday").addEventListener("click", () => {
 $("#orderRecommended").addEventListener("click", () => {
   const result = mutateActiveStore((store) => placeRecommendedOrders(store));
   if (result.orders.length) {
-    const skippedText = result.skipped.length ? " · 일부는 현금 부족으로 제외" : "";
-    showMessage(`추천 발주 완료 · ${result.orders.length}종 ${money(result.totalCost)}${skippedText}`);
+    const skippedText = result.skipped.length ? " · 일부는 현금 부족으로 제외했어요" : "";
+    showMessage(`${result.orders.length}종 ${money(result.totalCost)} 추천 발주했어요${skippedText}`);
   } else {
     showMessage(result.reason ?? "추천 발주를 넣지 못했어요.");
   }
@@ -2105,7 +2123,7 @@ $("#autoPresetButtons").addEventListener("click", (event) => {
   if (!presetId) return;
   const preset = AUTO_ORDER_PRESETS.find((item) => item.id === presetId);
   const result = mutateActiveStore((store) => applyAutoOrderPreset(store, presetId));
-  showMessage(result.applied ? `${preset?.name ?? "자동 발주"} 프리셋을 적용했어요.` : result.reason ?? "프리셋을 적용할 수 없어요.");
+  showMessage(result.applied ? `${preset?.name ?? "자동 발주"} 기준을 적용했어요.` : result.reason ?? "기준을 적용할 수 없어요.");
   render();
 });
 
@@ -2156,9 +2174,8 @@ function renderStartup(): void {
   const district = DISTRICTS.find((item) => item.id === type.startingDistrictId);
   const operation = getIndustryModule(type.id);
   $("#startupDetail").innerHTML = `
-    <h3>${escapeHtml(type.name)} · ${escapeHtml(operation.operationName)}</h3>
+    <h3>${escapeHtml(operation.operationName)}</h3>
     <p class="hint">${escapeHtml(type.description)}</p>
-    <p class="hint">${escapeHtml(operation.summary)}</p>
     <div class="startup-stats">
       <div><small>시작 자금</small><strong>${money(type.startingCash)}</strong></div>
       <div><small>첫 상권</small><strong>${escapeHtml(district?.name ?? type.startingDistrictId)}</strong></div>
@@ -2170,8 +2187,8 @@ function renderStartup(): void {
   startButton.disabled = !type.playable;
   startButton.textContent = type.playable ? `${type.name} 창업 시작` : `${type.name} · 준비 중`;
   $("#startupNotice").textContent = type.playable
-    ? "선택한 업종으로 바로 창업할 수 있어."
-    : "이 업종의 운영 모듈은 다음 단계에서 열려.";
+    ? "선택한 업종으로 바로 창업할 수 있어요."
+    : "이 업종은 아직 준비 중이에요.";
 }
 
 $("#startupTypes").addEventListener("click", (event) => {
@@ -2187,7 +2204,7 @@ $("#startupTypes").addEventListener("click", (event) => {
 $("#startBusiness").addEventListener("click", () => {
   const result = startBusiness(selectedBusinessType);
   if (!result.state) {
-    $("#startupNotice").textContent = result.reason ?? "창업할 수 없어.";
+    $("#startupNotice").textContent = result.reason ?? "창업할 수 없어요.";
     return;
   }
   state = result.state;
