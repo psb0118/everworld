@@ -392,7 +392,7 @@ app.innerHTML = `
         <div id="supplierOrderList" class="supplier-order-list"></div>
         <div class="control-block">
           <div class="control-label"><span>매장 위생</span><strong id="hygieneControlValue">-</strong></div>
-          <div class="kitchen-row"><span>하루 ${HYGIENE_POLICY.dailyDecay}씩 떨어지고, 폐기 시 ${HYGIENE_POLICY.wastePenalty} 더 떨어져</span><button id="cleanStore" class="buy-button">매장 청소 · ${money(HYGIENE_POLICY.cleaningCost)}</button></div>
+          <div class="kitchen-row"><span>하루 ${HYGIENE_POLICY.dailyDecay}씩 떨어지고, 폐기 시 ${HYGIENE_POLICY.wastePenalty} 더 떨어져</span><button id="cleanStore" class="buy-button has-reason-text" aria-describedby="cleanStoreReason">매장 청소 · ${money(HYGIENE_POLICY.cleaningCost)}</button><small id="cleanStoreReason" class="disabled-reason" aria-live="polite"></small></div>
           <p class="hint">위생이 낮으면 평점·평판이 내려가고, 청소하면 ${HYGIENE_POLICY.cleaningGain} 올라요.</p>
         </div>
         <div class="control-block">
@@ -1552,6 +1552,7 @@ function render(options: { save?: boolean } = {}): void {
   $("#staffHint").textContent = `${serviceRole} 직원은 ${module.customerLabel} 응대, ${kitchenRole} 직원은 ${module.prepLabel} 처리량을 늘려요.`;
   $<HTMLButtonElement>("#hireService").textContent = `${serviceRole} 직원 채용 · ${money(getStaffRole("service").hiringCost)}`;
   $<HTMLButtonElement>("#hireKitchen").textContent = `${kitchenRole} 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}`;
+  // 비활성 사유는 title 툴팁뿐 아니라 aria-describedby와 화면 텍스트로도 보여 줘요.
   const staffFull = view.employees.length >= STAFF_POLICY.maxStaff;
   const staffLimitReason = staffFull ? `직원은 최대 ${STAFF_POLICY.maxStaff}명까지 고용할 수 있어요.` : "";
   $<HTMLButtonElement>("#hireService").disabled = staffFull;
@@ -1586,8 +1587,13 @@ function render(options: { save?: boolean } = {}): void {
   $("#waitValue").textContent = `약 ${estimateWaitMinutes(view)}분`;
   $("#hygieneControlValue").textContent = `${view.hygiene.toFixed(1)} / 100`;
   const cleanButton = $<HTMLButtonElement>("#cleanStore");
+  const cleanReason = $<HTMLElement>("#cleanStoreReason");
+  const cleanReasonText = view.hygiene >= 100 ? "매장이 이미 깨끗해요." : "";
   cleanButton.disabled = view.hygiene >= 100;
-  cleanButton.title = view.hygiene >= 100 ? "매장이 이미 깨끗해요." : "";
+  cleanButton.title = cleanReasonText;
+  cleanReason.textContent = cleanReasonText;
+  cleanReason.hidden = !cleanReasonText;
+  cleanButton.setAttribute("aria-describedby", "cleanStoreReason");
   const district = getDistrict(view);
   $("#districtName").textContent = district.name;
   $("#districtDescription").textContent = district.description;

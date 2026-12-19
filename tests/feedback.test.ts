@@ -71,5 +71,9 @@ describe("confirmation copy", () => {
     expect(cssSource).toMatch(/input\[type="number"\]:disabled/);
     expect(cssSource).toContain(".toggle-row.is-disabled");
     expect(cssSource).toContain(".confirm-dialog");
+    expect(cssSource).toContain("button:disabled::after");
+    expect(cssSource).toContain(".disabled-reason");
+    expect(mainSource).toContain("aria-describedby");
+    expect(mainSource).toContain("cleanStoreReason");
   });
 });

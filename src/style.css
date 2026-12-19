@@ -83,6 +83,33 @@ button:disabled {
   box-shadow: none;
 }
 
+/* 비활성 사유를 터치·키보드에서도 볼 수 있게 버튼 안에 표시해요. */
+button:disabled::after {
+  content: attr(title);
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--muted);
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+button:disabled[title=""]::after {
+  content: none;
+  display: none;
+  margin: 0;
+}
+
+button.has-reason-text:disabled::after {
+  content: none;
+  display: none;
+  margin: 0;
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -1956,6 +1983,33 @@ input[type="checkbox"]:disabled {
 }
 
 .toggle-row.is-disabled b {
+  color: var(--muted);
+}
+
+/* 비활성 사유를 토글 라벨 안에 항상 표시해요. */
+.toggle-row.is-disabled::after {
+  content: attr(title);
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 화면 판독기와 키보드 사용자를 위한 비활성 사유 텍스트 */
+.disabled-reason,
+.disabled-hint,
+.control-hint,
+.field-hint,
+.help-text,
+.assistive-text,
+.status-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
   color: var(--muted);
 }
 
