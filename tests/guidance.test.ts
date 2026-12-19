@@ -5,7 +5,9 @@ import {
   INGREDIENTS,
   buyIngredient,
   createInitialState,
+  getDailyChecklist,
   getEstimatedDailyFixedCost,
+  getExpansionAccess,
   getFinancialHealth,
   getGoalProgress,
   getRecoveryAdvice,
@@ -224,5 +226,75 @@ describe("stage goals", () => {
 
     expect(goals.every((goal) => goal.completed)).toBe(true);
     expect(goals.every((goal) => goal.percent === 100)).toBe(true);
+  });
+});
+
+describe("first-play guidance", () => {
+  it("marks stock and pricing ready at the start and flags shortages", () => {
+    const initial = createInitialState("restaurant");
+    const ready = getDailyChecklist(initial);
+    expect(ready.map((item) => item.id)).toEqual(["stock", "pricing"]);
+    expect(ready.every((item) => item.done)).toBe(true);
+    expect(ready[0]?.targetId).toBe("ingredientList");
+    expect(ready[1]?.targetId).toBe("menuList");
+
+    const shortStock: BusinessState = {
+      ...initial,
+      ingredients: initial.ingredients.map((item) =>
+        item.id === "pork" ? { ...item, quantity: 0 } : item,
+      ),
+    };
+    const shortage = getDailyChecklist(shortStock);
+    expect(shortage[0]?.done).toBe(false);
+    expect(shortage[0]?.detail).toContain("2개");
+    expect(shortage[1]?.done).toBe(true);
+
+    const baseMenu = initial.menus[0];
+    if (!baseMenu) throw new Error("기본 메뉴가 없습니다.");
+    const expensiveMenu = {
+      ...baseMenu,
+      recipe: [...baseMenu.recipe, { ingredientId: "pork" as const, quantity: 2 }],
+    };
+    let priced: BusinessState = {
+      ...initial,
+      menus: [expensiveMenu, ...initial.menus.slice(1)],
+    };
+    priced = setMenuPrice(priced, expensiveMenu.id, 6);
+    const badPrice = getDailyChecklist(priced);
+    expect(badPrice[0]?.done).toBe(true);
+    expect(badPrice[1]?.done).toBe(false);
+    expect(badPrice[1]?.detail).toContain("1개");
+  });
+
+  it("locks expansion panels until their prerequisite goals or buildings exist", () => {
+    const initial = createInitialState("restaurant");
+    const locked = getExpansionAccess(initial);
+    expect(locked.branch.unlocked).toBe(false);
+    expect(locked.branch.requirement).toContain("고객 리뷰 8개 모으기");
+    expect(locked.hq.unlocked).toBe(false);
+    expect(locked.franchise.unlocked).toBe(false);
+    expect(locked.acquisition.unlocked).toBe(false);
+    expect(locked.region.unlocked).toBe(false);
+
+    const reviewed: BusinessState = { ...initial, brandReviewCount: 8 };
+    const afterReviews = getExpansionAccess(reviewed);
+    expect(afterReviews.branch.unlocked).toBe(true);
+    expect(afterReviews.hq.unlocked).toBe(false);
+
+    const withBranch: BusinessState = {
+      ...reviewed,
+      secondBranch: createInitialState("restaurant"),
+    };
+    expect(getExpansionAccess(withBranch).hq.unlocked).toBe(true);
+    expect(getExpansionAccess(withBranch).franchise.unlocked).toBe(false);
+
+    const withHq: BusinessState = {
+      ...withBranch,
+      headquarters: { established: true, logisticsLevel: 0 },
+    };
+    const opened = getExpansionAccess(withHq);
+    expect(opened.franchise.unlocked).toBe(true);
+    expect(opened.acquisition.unlocked).toBe(true);
+    expect(opened.region.unlocked).toBe(true);
   });
 });

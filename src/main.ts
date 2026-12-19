@@ -28,7 +28,9 @@ import {
   getBrandAverageRating,
   getBusinessType,
   getCreditLimit,
+  getDailyChecklist,
   getDistrict,
+  getExpansionAccess,
   getFinancialHealth,
   getFranchiseDailyRevenue,
   getEffectiveMenuPrice,
@@ -104,6 +106,7 @@ import {
   type BusinessTypeId,
   type DailyReport,
   type DistrictId,
+  type ExpansionFeatureId,
   type FinancialHealth,
   type GoalProgress,
   type IngredientId,
@@ -121,6 +124,8 @@ let selectedBusinessType: BusinessTypeId = "restaurant";
 let gameStarted = false;
 let sceneCleanup: (() => void) | undefined;
 const expiryDiscountPercent = Math.round(EXPIRY_POLICY.discountRate * 100);
+const expandablePanelIds: readonly ExpansionFeatureId[] = ["branch", "hq", "franchise", "acquisition", "region"];
+const expandedPanels = new Set<ExpansionFeatureId>();
 
 app.innerHTML = `
   <div id="startupScreen" class="startup-screen" role="dialog" aria-modal="true" aria-label="업종 선택 창업">
@@ -158,6 +163,7 @@ app.innerHTML = `
       </div>
     </div>
   </div>
+  <div class="top-shell">
   <header class="topbar">
     <a class="brand" href="#" aria-label="장사왕 홈">
       <span class="brand-mark" aria-hidden="true">
@@ -176,18 +182,33 @@ app.innerHTML = `
       <button id="newGame" type="button" class="new-game-button">새 게임</button>
     </div>
   </header>
+  <nav class="section-nav" aria-label="구역 이동">
+    <a class="section-tab active" href="#todoSection">오늘 할 일</a>
+    <a class="section-tab" href="#sceneSection">매장</a>
+    <a class="section-tab" href="#goalSection">목표</a>
+    <a class="section-tab" href="#opsSection">운영</a>
+    <a class="section-tab" href="#financeSection">자금</a>
+    <a class="section-tab" href="#branchSection">확장</a>
+    <a class="section-tab" href="#reportSection">기록</a>
+  </nav>
+  </div>
   <main class="layout">
     <section class="main-column">
       <div class="intro-row">
         <div><p class="eyebrow">나의 첫 가게</p><h1 id="introTitle">작은 식당에서 시작하기</h1><p class="muted" id="introDescription">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
         <span class="status-pill" id="businessStatus">영업 준비</span>
       </div>
-      <section class="scene-card">
+      <section class="panel todo-panel" id="todoSection">
+        <div class="section-heading"><div><p class="eyebrow">오늘의 준비</p><h2>오늘 할 일</h2></div><span class="grade-badge" id="todoBadge">-</span></div>
+        <div id="firstGoalGuide" class="first-goal-guide" hidden></div>
+        <div id="todoChecklist" class="todo-list"></div>
+      </section>
+      <section class="scene-card" id="sceneSection">
         <div class="scene-heading"><div><p class="eyebrow">매장 풍경</p><h2 id="sceneTitle">우리 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
         <div id="storeScene" class="store-scene" aria-label="식당 내부 3D 장면"></div>
         <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>영업일 제 <b id="sceneDay">1</b>일</span></div>
       </section>
-      <section class="panel goal-panel">
+      <section class="panel goal-panel" id="goalSection">
         <div class="section-heading"><div><p class="eyebrow">목표 수첩</p><h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
         <div id="goalPanelBody"></div>
       </section>
@@ -206,37 +227,42 @@ app.innerHTML = `
         <p id="gradeNextText" class="hint">-</p>
         <div id="gradeList" class="grade-list"></div>
       </section>
-      <section class="panel branch-panel">
-        <div class="section-heading"><div><p class="eyebrow">두 번째 가게</p><h2>두 번째 매장과 지점별 손익</h2></div><span class="grade-badge" id="branchBadge">-</span></div>
-        <div id="branchPanel"></div>
+      <section class="panel branch-panel expandable-panel" id="branchSection">
+        <div class="section-heading"><div><p class="eyebrow">두 번째 가게</p><h2>두 번째 매장과 지점별 손익</h2></div><div class="heading-tools"><span class="grade-badge" id="branchBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="branch" aria-expanded="false" aria-controls="branchPanel" hidden>펼치기</button></div></div>
+        <p class="panel-lock-note" id="branchLockNote" hidden></p>
+        <div id="branchPanel" class="panel-body"></div>
       </section>
-      <section class="hq-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">본사</p><h2>본사·물류·공동 구매</h2></div><span class="grade-badge" id="hqBadge">-</span></div>
-        <div id="hqPanel"></div>
+      <section class="hq-panel panel expandable-panel" id="hqSection">
+        <div class="section-heading"><div><p class="eyebrow">본사</p><h2>본사·물류·공동 구매</h2></div><div class="heading-tools"><span class="grade-badge" id="hqBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="hq" aria-expanded="false" aria-controls="hqPanel" hidden>펼치기</button></div></div>
+        <p class="panel-lock-note" id="hqLockNote" hidden></p>
+        <div id="hqPanel" class="panel-body"></div>
       </section>
-      <section class="franchise-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">가맹 사업</p><h2>프랜차이즈와 가맹점 관리</h2></div><span class="grade-badge" id="franchiseBadge">-</span></div>
-        <div id="franchisePanel"></div>
+      <section class="franchise-panel panel expandable-panel" id="franchiseSection">
+        <div class="section-heading"><div><p class="eyebrow">가맹 사업</p><h2>프랜차이즈와 가맹점 관리</h2></div><div class="heading-tools"><span class="grade-badge" id="franchiseBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="franchise" aria-expanded="false" aria-controls="franchisePanel" hidden>펼치기</button></div></div>
+        <p class="panel-lock-note" id="franchiseLockNote" hidden></p>
+        <div id="franchisePanel" class="panel-body"></div>
       </section>
-      <section class="acquisition-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">기업 인수</p><h2>기업 인수와 자회사</h2></div><span class="grade-badge" id="acquisitionBadge">-</span></div>
-        <div id="acquisitionPanel"></div>
+      <section class="acquisition-panel panel expandable-panel" id="acquisitionSection">
+        <div class="section-heading"><div><p class="eyebrow">기업 인수</p><h2>기업 인수와 자회사</h2></div><div class="heading-tools"><span class="grade-badge" id="acquisitionBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="acquisition" aria-expanded="false" aria-controls="acquisitionPanel" hidden>펼치기</button></div></div>
+        <p class="panel-lock-note" id="acquisitionLockNote" hidden></p>
+        <div id="acquisitionPanel" class="panel-body"></div>
       </section>
-      <section class="finance-panel panel">
+      <section class="finance-panel panel" id="financeSection">
         <div class="section-heading"><div><p class="eyebrow">장부</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
         <div id="financePanel"></div>
       </section>
-      <section class="region-panel panel">
-        <div class="section-heading"><div><p class="eyebrow">더 넓은 시장</p><h2>지역·국가 시장과 거시경제</h2></div><span class="grade-badge" id="regionBadge">-</span></div>
-        <div id="regionPanel"></div>
+      <section class="region-panel panel expandable-panel" id="regionSection">
+        <div class="section-heading"><div><p class="eyebrow">더 넓은 시장</p><h2>지역·국가 시장과 거시경제</h2></div><div class="heading-tools"><span class="grade-badge" id="regionBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="region" aria-expanded="false" aria-controls="regionPanel" hidden>펼치기</button></div></div>
+        <p class="panel-lock-note" id="regionLockNote" hidden></p>
+        <div id="regionPanel" class="panel-body"></div>
       </section>
-      <section class="report-card">
+      <section class="report-card" id="reportSection">
         <div class="section-heading"><div><p class="eyebrow">영업 일지</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
         <div id="reportList" class="report-list"><p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p></div>
       </section>
     </section>
     <aside class="management-column">
-      <section class="panel">
+      <section class="panel" id="opsSection">
         <div class="section-heading"><div><p class="eyebrow">매일 운영</p><h2 id="menuHeading">메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
         <div id="menuList" class="menu-list"></div>
         <div class="develop-block">
@@ -1019,6 +1045,82 @@ function renderRiskPanel(health: FinancialHealth, tips: RecoveryTip[]): string {
   `;
 }
 
+function renderTodoPanel(goals: GoalProgress[]): void {
+  const items = getDailyChecklist(state);
+  const doneCount = items.filter((item) => item.done).length;
+  $<HTMLSpanElement>("#todoBadge").textContent = `${doneCount} / ${items.length} 준비`;
+  const guide = $<HTMLDivElement>("#firstGoalGuide");
+  const firstGoal = goals[0];
+  if (firstGoal && !firstGoal.completed) {
+    const ready = doneCount === items.length;
+    guide.hidden = false;
+    guide.innerHTML = `
+      <div class="guide-head"><span class="guide-tag">첫 목표까지</span><strong class="guide-title">${escapeHtml(firstGoal.title)}</strong></div>
+      <p class="guide-text">${escapeHtml(firstGoal.description)} ${ready ? "준비가 끝났어요. 이제 <b>영업 시작</b>만 누르면 돼요!" : "아래 할 일을 하나씩 확인해 보세요."}</p>
+    `;
+  } else {
+    guide.hidden = true;
+    guide.innerHTML = "";
+  }
+  const rows = items
+    .map(
+      (item) => `
+        <article class="todo-item ${item.done ? "done" : "needs-action"}">
+          <span class="todo-check" aria-hidden="true">${item.done ? "✓" : ""}</span>
+          <div class="todo-copy">
+            <strong>${escapeHtml(item.title)}<span class="todo-state">${item.done ? "준비됨" : "확인 필요"}</span></strong>
+            <small>${escapeHtml(item.detail)}</small>
+          </div>
+          <a class="todo-link" href="#${item.targetId}">${escapeHtml(item.actionLabel)}</a>
+        </article>
+      `,
+    )
+    .join("");
+  const actionRow = `
+    <article class="todo-item todo-open">
+      <span class="todo-check todo-play" aria-hidden="true">▶</span>
+      <div class="todo-copy">
+        <strong>하루 영업 시작<span class="todo-state">할 일</span></strong>
+        <small>준비가 끝났으면 오늘 영업을 시작하세요. 영업을 마치면 결과와 목표 진행이 기록돼요.</small>
+      </div>
+      <button type="button" class="buy-button todo-open-button" data-todo-open ${state.closedOn !== null ? "disabled" : ""}>영업 시작</button>
+    </article>
+  `;
+  $<HTMLDivElement>("#todoChecklist").innerHTML = rows + actionRow;
+}
+
+function syncExpansionPanels(): void {
+  const access = getExpansionAccess(state);
+  for (const panelId of expandablePanelIds) {
+    const section = $(`#${panelId}Section`);
+    const body = $(`#${panelId}Panel`);
+    const toggle = document.querySelector<HTMLButtonElement>(`[data-toggle-panel="${panelId}"]`);
+    const lockNote = document.querySelector<HTMLParagraphElement>(`#${panelId}LockNote`);
+    const status = access[panelId];
+    const open = status.unlocked && expandedPanels.has(panelId);
+    section.classList.toggle("is-locked", !status.unlocked);
+    section.classList.toggle("is-open", open);
+    if (lockNote) {
+      lockNote.hidden = status.unlocked;
+      lockNote.innerHTML = status.unlocked
+        ? ""
+        : `<span class="lock-icon" aria-hidden="true"></span><span>${escapeHtml(status.requirement)}</span>`;
+    }
+    if (toggle) {
+      toggle.hidden = !status.unlocked;
+      toggle.textContent = open ? "접기" : "펼치기";
+      toggle.setAttribute("aria-expanded", String(open));
+    }
+    body.hidden = !open;
+  }
+}
+
+function runBusinessDayFromUi(): void {
+  if (state.closedOn !== null) return;
+  state = runBusinessDay(state);
+  render();
+}
+
 function renderClosure(health: FinancialHealth, tips: RecoveryTip[]): void {
   $<HTMLParagraphElement>("#closureReason").textContent = health.message;
   const latest = state.history[0];
@@ -1038,6 +1140,7 @@ function resetGame(): void {
   if (storage) clearSave(storage);
   gameStarted = false;
   selectedBusinessType = "restaurant";
+  expandedPanels.clear();
   state = createInitialState();
   $("#startupScreen").classList.remove("hidden");
   $("#closureScreen").classList.add("hidden");
@@ -1097,6 +1200,7 @@ function render(options: { save?: boolean } = {}): void {
   const enteredMarkets = state.marketExpansion.regions.filter((item) => item.entered).length;
   $("#regionBadge").textContent = enteredMarkets ? `진출 ${enteredMarkets}개 시장` : "진출 없음";
   $("#regionPanel").innerHTML = renderRegionPanel();
+  syncExpansionPanels();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
   const staffSummary = getStaffSummary(state);
@@ -1156,6 +1260,7 @@ function render(options: { save?: boolean } = {}): void {
   const health = getFinancialHealth(state);
   const recoveryTips = getRecoveryAdvice(state);
   const goalProgress = getGoalProgress(state);
+  renderTodoPanel(goalProgress);
   const completedGoalCount = goalProgress.filter((goal) => goal.completed).length;
   const statusPill = $<HTMLSpanElement>("#businessStatus");
   statusPill.textContent = health.label;
@@ -1702,10 +1807,23 @@ $("#hireKitchen").addEventListener("click", () => {
   if (!result.employee) showMessage(result.reason ?? "채용할 수 없어.");
   render();
 });
-$("#openBusiness").addEventListener("click", () => {
-  if (state.closedOn !== null) return;
-  state = runBusinessDay(state);
-  render();
+$("#openBusiness").addEventListener("click", runBusinessDayFromUi);
+
+$("#todoChecklist").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (!target.closest("[data-todo-open]")) return;
+  runBusinessDayFromUi();
+});
+
+document.querySelectorAll<HTMLButtonElement>("[data-toggle-panel]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const panelId = button.dataset.togglePanel as ExpansionFeatureId | undefined;
+    if (!panelId || !expandablePanelIds.includes(panelId)) return;
+    if (expandedPanels.has(panelId)) expandedPanels.delete(panelId);
+    else expandedPanels.add(panelId);
+    syncExpansionPanels();
+  });
 });
 
 const businessSeals: Record<BusinessTypeId, string> = {
@@ -1782,6 +1900,56 @@ $("#newGame").addEventListener("click", () => {
 
 $("#restartAfterClosure").addEventListener("click", resetGame);
 
+const topShell = document.querySelector<HTMLElement>(".top-shell");
+const sectionTabs = [...document.querySelectorAll<HTMLAnchorElement>(".section-tab")];
+let activeTabFrame: number | undefined;
+
+function updateShellOffset(): void {
+  if (!topShell) return;
+  document.documentElement.style.setProperty("--shell-offset", `${topShell.offsetHeight + 16}px`);
+}
+
+function updateActiveSectionTab(): void {
+  activeTabFrame = undefined;
+  if (!sectionTabs.length) return;
+  let activeHref = sectionTabs[0]?.getAttribute("href") ?? "";
+  if (window.scrollY > 24) {
+    const offset = (topShell?.offsetHeight ?? 0) + 52;
+    let bestTop = -Infinity;
+    for (const tab of sectionTabs) {
+      const href = tab.getAttribute("href");
+      if (!href) continue;
+      const target = document.querySelector<HTMLElement>(href);
+      if (!target) continue;
+      const top = target.getBoundingClientRect().top;
+      if (top <= offset && top > bestTop) {
+        bestTop = top;
+        activeHref = href;
+      }
+    }
+  }
+  for (const tab of sectionTabs) {
+    const active = tab.getAttribute("href") === activeHref;
+    tab.classList.toggle("active", active);
+    if (active) tab.setAttribute("aria-current", "location");
+    else tab.removeAttribute("aria-current");
+  }
+}
+
+window.addEventListener(
+  "scroll",
+  () => {
+    if (activeTabFrame !== undefined) return;
+    activeTabFrame = window.requestAnimationFrame(updateActiveSectionTab);
+  },
+  { passive: true },
+);
+window.addEventListener("resize", () => {
+  updateShellOffset();
+  updateActiveSectionTab();
+});
+if (document.fonts?.ready) void document.fonts.ready.then(updateShellOffset);
+
 const savedGame = readSavedGame();
 let startupMessage = "";
 if (savedGame.ok) {
@@ -1797,5 +1965,7 @@ sceneCleanup = createStoreScene($("#storeScene"));
 window.addEventListener("beforeunload", () => sceneCleanup?.(), { once: true });
 render({ save: false });
 if (savedGame.ok) showSaveStatus("불러옴", savedGame.savedAt);
+updateShellOffset();
+updateActiveSectionTab();
 updateMenuCostPreview();
 if (import.meta.hot) import.meta.hot.dispose(() => sceneCleanup?.());

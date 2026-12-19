@@ -3090,6 +3090,73 @@ export function getGoalProgress(state: BusinessState): GoalProgress[] {
   });
 }
 
+export interface DailyCheckItem {
+  id: "stock" | "pricing";
+  title: string;
+  detail: string;
+  done: boolean;
+  actionLabel: string;
+  targetId: string;
+}
+
+export function getDailyChecklist(state: BusinessState): DailyCheckItem[] {
+  const hasMenus = state.menus.length > 0;
+  const unavailableMenus = state.menus.filter((menu) => !canPrepareMenu(state, menu));
+  const lowMarginMenus = state.menus.filter((menu) => menu.price <= getMenuCost(menu));
+  return [
+    {
+      id: "stock",
+      title: "재고 보충",
+      detail: !hasMenus
+        ? "판매할 메뉴가 없어요. 먼저 메뉴를 확인해 주세요."
+        : unavailableMenus.length > 0
+          ? `재료가 부족한 메뉴가 ${unavailableMenus.length}개 있어요. 재료를 채워 주세요.`
+          : "모든 메뉴를 만들 재료가 충분해요.",
+      done: hasMenus && unavailableMenus.length === 0,
+      actionLabel: "재고 보기",
+      targetId: "ingredientList",
+    },
+    {
+      id: "pricing",
+      title: "가격 확인",
+      detail: !hasMenus
+        ? "판매할 메뉴가 없어요. 먼저 메뉴를 확인해 주세요."
+        : lowMarginMenus.length > 0
+          ? `원가보다 싸게 파는 메뉴가 ${lowMarginMenus.length}개 있어요. 가격을 올려 보세요.`
+          : "모든 메뉴를 원가보다 비싸게 팔고 있어요.",
+      done: hasMenus && lowMarginMenus.length === 0,
+      actionLabel: "메뉴 보기",
+      targetId: "menuList",
+    },
+  ];
+}
+
+export type ExpansionFeatureId = "branch" | "hq" | "franchise" | "acquisition" | "region";
+
+export interface ExpansionFeatureAccess {
+  unlocked: boolean;
+  requirement: string;
+}
+
+export function getExpansionAccess(state: BusinessState): Record<ExpansionFeatureId, ExpansionFeatureAccess> {
+  const reviewGoal = getGoalProgress(state).find((goal) => goal.id === "reviews-8");
+  const branchUnlocked = Boolean(reviewGoal?.completed) || state.secondBranch !== null;
+  const headquartersUnlocked = state.secondBranch !== null;
+  const companyUnlocked = state.headquarters.established;
+  return {
+    branch: {
+      unlocked: branchUnlocked,
+      requirement: reviewGoal
+        ? `목표 '${reviewGoal.title}'를 달성하면 열려요.`
+        : "고객 리뷰 목표를 달성하면 열려요.",
+    },
+    hq: { unlocked: headquartersUnlocked, requirement: "2호점을 열면 열려요." },
+    franchise: { unlocked: companyUnlocked, requirement: "본사를 설립하면 열려요." },
+    acquisition: { unlocked: companyUnlocked, requirement: "본사를 설립하면 열려요." },
+    region: { unlocked: companyUnlocked, requirement: "본사를 설립하면 열려요." },
+  };
+}
+
 export function isAutoManageActive(state: BusinessState): boolean {
   return state.manager !== null && state.autoManage;
 }
