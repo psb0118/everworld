@@ -119,6 +119,52 @@ describe("save data", () => {
         }),
       ),
     ).toMatchObject({ ok: false, reason: "invalid" });
+    expect(
+      parseSave(
+        JSON.stringify({
+          version: SAVE_VERSION,
+          savedAt: "2026-12-19T01:00:00.000Z",
+          state: { ...state, cashShortageDays: -1 },
+        }),
+      ),
+    ).toMatchObject({ ok: false, reason: "invalid" });
+    expect(
+      parseSave(
+        JSON.stringify({
+          version: SAVE_VERSION,
+          savedAt: "2026-12-19T01:00:00.000Z",
+          state: { ...state, closedOn: 0 },
+        }),
+      ),
+    ).toMatchObject({ ok: false, reason: "invalid" });
+  });
+
+  it("migrates version 1 saves with cash risk defaults", () => {
+    const state = createInitialState("restaurant");
+    const legacyState: Record<string, unknown> = { ...state };
+    delete legacyState.cashShortageDays;
+    delete legacyState.closedOn;
+    const legacyBranch: Record<string, unknown> = { ...createInitialState("restaurant") };
+    delete legacyBranch.cashShortageDays;
+    delete legacyBranch.closedOn;
+    legacyState.secondBranch = legacyBranch;
+
+    const parsed = parseSave(
+      JSON.stringify({
+        version: 1,
+        savedAt: "2026-12-19T01:00:00.000Z",
+        state: legacyState,
+      }),
+    );
+
+    expect(SAVE_VERSION).toBe(2);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.state.cashShortageDays).toBe(0);
+      expect(parsed.state.closedOn).toBeNull();
+      expect(parsed.state.secondBranch?.cashShortageDays).toBe(0);
+      expect(parsed.state.secondBranch?.closedOn).toBeNull();
+    }
   });
 
   it("reports saves made by a newer version separately", () => {

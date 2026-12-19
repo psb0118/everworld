@@ -8,7 +8,7 @@ import {
 } from "./simulation";
 
 export const SAVE_STORAGE_KEY = "everworld-business-save";
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export interface SaveEnvelope {
   version: number;
@@ -32,7 +32,31 @@ export type SaveWriteResult =
   | { ok: true; savedAt: string }
   | { ok: false; message: string };
 
-const SAVE_MIGRATIONS: Readonly<Record<number, SaveMigration>> = {};
+function addCashRiskFields(state: unknown): unknown {
+  if (!isRecord(state)) return state;
+  const next: Record<string, unknown> = {
+    ...state,
+    cashShortageDays:
+      typeof state.cashShortageDays === "number" &&
+      Number.isInteger(state.cashShortageDays) &&
+      state.cashShortageDays >= 0
+        ? state.cashShortageDays
+        : 0,
+    closedOn:
+      state.closedOn === null ||
+      (typeof state.closedOn === "number" &&
+        Number.isInteger(state.closedOn) &&
+        state.closedOn >= 1)
+        ? state.closedOn
+        : null,
+  };
+  if (isRecord(state.secondBranch)) next.secondBranch = addCashRiskFields(state.secondBranch);
+  return next;
+}
+
+const SAVE_MIGRATIONS: Readonly<Record<number, SaveMigration>> = {
+  1: (data) => ({ ...data, version: 2, state: addCashRiskFields(data.state) }),
+};
 
 const businessTypeIds = new Set<string>(BUSINESS_TYPES.map((item) => item.id));
 const districtIds = new Set<string>(DISTRICTS.map((item) => item.id));
@@ -373,6 +397,13 @@ function isBusinessState(value: unknown, depth = 0): value is BusinessState {
     Number.isInteger(value.day) &&
     value.day >= 1 &&
     isFiniteNumber(value.cash) &&
+    isFiniteNumber(value.cashShortageDays) &&
+    Number.isInteger(value.cashShortageDays) &&
+    value.cashShortageDays >= 0 &&
+    (value.closedOn === null ||
+      (isFiniteNumber(value.closedOn) &&
+        Number.isInteger(value.closedOn) &&
+        value.closedOn >= 1)) &&
     isFiniteNumber(value.totalRevenue) &&
     isFiniteNumber(value.totalNetProfit) &&
     isFiniteNumber(value.reputation) &&

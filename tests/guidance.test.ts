@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import {
+  BANKRUPTCY_POLICY,
+  createInitialState,
+  getEstimatedDailyFixedCost,
+  getFinancialHealth,
+  getGoalProgress,
+  getRecoveryAdvice,
+  runBusinessDay,
+  setAutoOrderRule,
+  setMenuPrice,
+  type BusinessState,
+} from "../src/simulation";
+
+function cashCrisisState(): BusinessState {
+  let state = createInitialState("restaurant");
+  for (const menu of state.menus) state = setMenuPrice(state, menu.id, 6);
+  return {
+    ...state,
+    cash: 50,
+    employees: state.employees.map((employee) => ({ ...employee, dailyWage: 200 })),
+    manager: { name: "테스트 매니저", dailyWage: 200, hiredOn: 1 },
+  };
+}
+
+describe("cash shortage and closure risk", () => {
+  it("closes the business after three consecutive days of negative cash", () => {
+    let state = cashCrisisState();
+
+    state = runBusinessDay(state);
+    expect(state.cash).toBeLessThan(0);
+    expect(state.cashShortageDays).toBe(1);
+    expect(state.closedOn).toBeNull();
+
+    state = runBusinessDay(state);
+    expect(state.cash).toBeLessThan(0);
+    expect(state.cashShortageDays).toBe(2);
+    expect(state.closedOn).toBeNull();
+
+    state = runBusinessDay(state);
+    expect(state.cash).toBeLessThan(0);
+    expect(state.cashShortageDays).toBe(BANKRUPTCY_POLICY.maxNegativeCashDays);
+    expect(state.closedOn).toBe(3);
+    expect(state.day).toBe(4);
+
+    const closedState = state;
+    expect(runBusinessDay(closedState)).toBe(closedState);
+  });
+
+  it("resets the negative cash streak after a positive day", () => {
+    const state: BusinessState = {
+      ...createInitialState("restaurant"),
+      cash: -50,
+      cashShortageDays: 2,
+    };
+
+    const next = runBusinessDay(state);
+
+    expect(next.cash).toBeGreaterThanOrEqual(0);
+    expect(next.cashShortageDays).toBe(0);
+    expect(next.closedOn).toBeNull();
+  });
+
+  it("classifies cash health from fixed-cost coverage and negative days", () => {
+    const base = createInitialState("restaurant");
+    const fixedCost = getEstimatedDailyFixedCost(base);
+    expect(fixedCost).toBeGreaterThan(0);
+    expect(getFinancialHealth(base).level).toBe("healthy");
+    expect(getFinancialHealth({ ...base, cash: fixedCost - 1 }).level).toBe("warning");
+    expect(getFinancialHealth({ ...base, cash: fixedCost * 2 }).level).toBe("caution");
+
+    const critical = getFinancialHealth({ ...base, cash: -100, cashShortageDays: 2 });
+    expect(critical.level).toBe("critical");
+    expect(critical.remainingNegativeDays).toBe(1);
+    expect(critical.negativeCashDays).toBe(2);
+    expect(critical.label).toContain("1일 남음");
+
+    const closed = getFinancialHealth({ ...base, cash: -100, cashShortageDays: 3, closedOn: 5 });
+    expect(closed.level).toBe("closed");
+    expect(closed.label).toBe("폐업");
+    expect(closed.message).toContain("제 5일");
+  });
+
+  it("suggests recovery actions for a cash crisis", () => {
+    let state: BusinessState = {
+      ...createInitialState("restaurant"),
+      cash: -20,
+      cashShortageDays: 1,
+      hygiene: 30,
+      manager: { name: "테스트 매니저", dailyWage: 200, hiredOn: 1 },
+    };
+    state = setAutoOrderRule(state, "rice", { enabled: true });
+    state = {
+      ...state,
+      ingredientBatches: [
+        ...state.ingredientBatches,
+        { id: "test-soon", ingredientId: "pork", quantity: 1, purchasedOn: 1, expiresOn: 1 },
+      ],
+    };
+
+    const tips = getRecoveryAdvice(state);
+    const ids = tips.map((tip) => tip.id);
+
+    expect(ids).toContain("loan");
+    expect(ids).toContain("manager");
+    expect(ids).toContain("staff");
+    expect(ids).toContain("auto-order");
+    expect(ids).toContain("expiry");
+    expect(ids).toContain("hygiene");
+    expect(tips.find((tip) => tip.id === "loan")?.targetId).toBe("financePanel");
+  });
+
+  it("returns prevention guidance after closure", () => {
+    const closed: BusinessState = {
+      ...createInitialState("restaurant"),
+      cash: -500,
+      cashShortageDays: 3,
+      closedOn: 8,
+    };
+
+    const tips = getRecoveryAdvice(closed);
+
+    expect(tips).toHaveLength(3);
+    expect(tips.map((tip) => tip.id)).toEqual(["prepare-loan", "cut-fixed", "check-loss"]);
+  });
+});
+
+describe("stage goals", () => {
+  it("starts with the first goal and advances after the first day", () => {
+    const initialGoals = getGoalProgress(createInitialState("restaurant"));
+    expect(initialGoals).toHaveLength(7);
+    expect(initialGoals[0]?.id).toBe("first-sale");
+    expect(initialGoals[0]?.completed).toBe(false);
+    expect(initialGoals[0]?.percent).toBe(0);
+
+    const next = runBusinessDay(createInitialState("restaurant"));
+    const nextGoals = getGoalProgress(next);
+    expect(nextGoals[0]?.completed).toBe(true);
+    expect(nextGoals[0]?.percent).toBe(100);
+    expect(nextGoals[1]?.completed).toBe(false);
+    expect(nextGoals[1]?.percent).toBeGreaterThan(0);
+  });
+
+  it("marks all goals complete when the business reaches every milestone", () => {
+    const base = createInitialState("restaurant");
+    const state: BusinessState = {
+      ...base,
+      day: 20,
+      totalRevenue: 5_000,
+      brandReviewCount: 12,
+      secondBranch: createInitialState("restaurant"),
+      headquarters: { established: true, logisticsLevel: 0 },
+      franchise: { ...base.franchise, established: true },
+      acquisition: {
+        ...base.acquisition,
+        subsidiaries: [
+          {
+            id: "cafe-chain",
+            name: "모닝빈 카페",
+            businessType: "cafe",
+            acquiredOn: 18,
+            purchasePrice: 6_000,
+            lastProfit: 150,
+            totalProfit: 150,
+          },
+        ],
+      },
+    };
+
+    const goals = getGoalProgress(state);
+
+    expect(goals.every((goal) => goal.completed)).toBe(true);
+    expect(goals.every((goal) => goal.percent === 100)).toBe(true);
+  });
+});

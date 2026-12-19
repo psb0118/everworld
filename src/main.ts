@@ -3,6 +3,7 @@ import "./style.css";
 import {
   ACQUISITION_TARGETS,
   acquireCompany,
+  BANKRUPTCY_POLICY,
   BUSINESS_TYPES,
   buyIngredient,
   calculateCookMinutes,
@@ -28,8 +29,10 @@ import {
   getBusinessType,
   getCreditLimit,
   getDistrict,
+  getFinancialHealth,
   getFranchiseDailyRevenue,
   getEffectiveMenuPrice,
+  getGoalProgress,
   getIndustryModule,
   getInflationPriceMultiplier,
   getIngredientCapacity,
@@ -46,6 +49,7 @@ import {
   getModuleIngredientUnit,
   getModuleSupplierName,
   getNextStoreGrade,
+  getRecoveryAdvice,
   getRegionMarketForecast,
   getSeatCapacity,
   getSeatUpgrade,
@@ -100,8 +104,11 @@ import {
   type BusinessTypeId,
   type DailyReport,
   type DistrictId,
+  type FinancialHealth,
+  type GoalProgress,
   type IngredientId,
   type RecipeRequirement,
+  type RecoveryTip,
   type RegionId,
 } from "./simulation";
 import { clearSave, loadSave, writeSave, type SaveLoadResult } from "./save";
@@ -131,6 +138,24 @@ app.innerHTML = `
       </div>
     </div>
   </div>
+  <div id="closureScreen" class="startup-screen closure-screen hidden" role="dialog" aria-modal="true" aria-label="폐업 안내">
+    <div class="startup-card closure-card">
+      <div>
+        <p class="eyebrow">BUSINESS CLOSED</p>
+        <h2>사업을 접었습니다</h2>
+        <p id="closureReason" class="muted"></p>
+      </div>
+      <div id="closureSummary" class="hq-summary closure-summary"></div>
+      <div>
+        <h3 class="closure-subtitle">다음에는 이렇게 회복해 봐</h3>
+        <div id="closureRecoveryList" class="recovery-list"></div>
+      </div>
+      <div class="startup-actions">
+        <small class="hint">새 게임을 시작하면 저장된 경영 기록이 지워져.</small>
+        <button id="restartAfterClosure" class="primary-button" type="button">새 게임 시작</button>
+      </div>
+    </div>
+  </div>
   <header class="topbar">
     <a class="brand" href="#" aria-label="EVERWORLD 홈">EVERWORLD <span>BUSINESS</span></a>
     <div class="top-metrics">
@@ -153,6 +178,14 @@ app.innerHTML = `
         <div class="scene-heading"><div><p class="eyebrow">STORE VIEW</p><h2 id="sceneTitle">에버월드 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
         <div id="storeScene" class="store-scene" aria-label="식당 내부 3D 장면"></div>
         <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>DAY <b id="sceneDay">1</b></span></div>
+      </section>
+      <section class="panel goal-panel">
+        <div class="section-heading"><div><p class="eyebrow">STAGE GOALS</p><h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
+        <div id="goalPanelBody"></div>
+      </section>
+      <section class="panel risk-panel">
+        <div class="section-heading"><div><p class="eyebrow">CASH SAFETY</p><h2>자금 위험과 회복 안내</h2></div><span class="grade-badge risk-badge" id="riskBadge">-</span></div>
+        <div id="riskPanelBody"></div>
       </section>
       <section class="panel brand-panel">
         <div class="section-heading"><div><p class="eyebrow">BRAND & GRADE</p><h2>매장 등급과 브랜드 평판</h2></div><span class="grade-badge" id="storeGradeBadge">-</span></div>
@@ -912,6 +945,100 @@ function renderStaff(): string {
   }).join("");
 }
 
+function renderGoalPanel(goals: GoalProgress[]): string {
+  const currentIndex = goals.findIndex((goal) => !goal.completed);
+  const current = currentIndex >= 0 ? goals[currentIndex] : null;
+  const currentBlock = current
+    ? `
+      <div class="goal-current">
+        <div class="goal-current-top"><span class="goal-step">현재 목표</span><strong>${escapeHtml(current.title)}</strong></div>
+        <p class="hint">${escapeHtml(current.description)}</p>
+        <div class="grade-progress"><span style="width:${current.percent}%"></span></div>
+        <div class="goal-progress-row"><small>${escapeHtml(current.valueLabel)}</small><small>${current.percent}%</small></div>
+      </div>
+    `
+    : `
+      <div class="goal-current all-done">
+        <div class="goal-current-top"><span class="goal-step">모든 목표 달성</span><strong>기업 확장 완료</strong></div>
+        <p class="hint">준비된 단계별 목표를 모두 달성했어. 이제 원하는 대로 매장과 기업을 키워 봐.</p>
+      </div>
+    `;
+  const list = goals
+    .map((goal, index) => {
+      const statusClass = goal.completed ? "completed" : index === currentIndex ? "current" : "upcoming";
+      const statusLabel = goal.completed ? "완료" : index === currentIndex ? "진행 중" : "예정";
+      return `
+        <article class="goal-item ${statusClass}">
+          <div class="goal-top"><strong>${index + 1}. ${escapeHtml(goal.title)}</strong><span class="goal-status">${statusLabel}</span></div>
+          <small>${escapeHtml(goal.completed ? "달성" : goal.valueLabel)}</small>
+        </article>
+      `;
+    })
+    .join("");
+  return `${currentBlock}<div class="goal-list">${list}</div>`;
+}
+
+function renderRecoveryList(tips: RecoveryTip[]): string {
+  if (!tips.length) {
+    return '<p class="empty-state">지금은 바로 조치할 회복 항목이 없어. 현금과 고정비를 계속 지켜봐.</p>';
+  }
+  return tips
+    .map(
+      (tip) => `
+        <article class="recovery-item">
+          <div><strong>${escapeHtml(tip.title)}</strong><small>${escapeHtml(tip.detail)}</small></div>
+          ${tip.targetId ? `<a class="recovery-link" href="#${tip.targetId}">${escapeHtml(tip.actionLabel ?? "확인")}</a>` : ""}
+        </article>
+      `,
+    )
+    .join("");
+}
+
+function renderRiskPanel(health: FinancialHealth, tips: RecoveryTip[]): string {
+  const coverageLabel =
+    health.cash < 0
+      ? `연속 마이너스 ${health.negativeCashDays} / ${BANKRUPTCY_POLICY.maxNegativeCashDays}일`
+      : `고정비 ${health.fixedCostCoverageDays.toFixed(1)}일분`;
+  return `
+    <div class="hq-summary">
+      <div><small>보유 현금</small><strong>${money(health.cash)}</strong></div>
+      <div><small>하루 고정비</small><strong>${money(health.dailyFixedCost)}</strong></div>
+      <div><small>현금 여유</small><strong>${coverageLabel}</strong></div>
+    </div>
+    <p class="risk-message risk-${health.level}">${escapeHtml(health.message)}</p>
+    <h3 class="subheading">회복 방법 안내</h3>
+    <div class="recovery-list">${renderRecoveryList(tips)}</div>
+  `;
+}
+
+function renderClosure(health: FinancialHealth, tips: RecoveryTip[]): void {
+  $<HTMLParagraphElement>("#closureReason").textContent = health.message;
+  const latest = state.history[0];
+  $("#closureSummary").innerHTML = `
+    <div><small>마지막 영업일</small><strong>제 ${state.closedOn ?? state.day}일</strong></div>
+    <div><small>최종 현금</small><strong>${money(state.cash)}</strong></div>
+    <div><small>누적 매출</small><strong>${money(state.totalRevenue)}</strong></div>
+    <div><small>누적 순이익</small><strong>${formatSignedMoney(state.totalNetProfit)}</strong></div>
+    <div><small>마지막 하루 순이익</small><strong>${latest ? formatSignedMoney(latest.netProfit) : "-"}</strong></div>
+    <div><small>하루 고정비</small><strong>${money(health.dailyFixedCost)}</strong></div>
+  `;
+  $("#closureRecoveryList").innerHTML = renderRecoveryList(tips);
+}
+
+function resetGame(): void {
+  const storage = getSaveStorage();
+  if (storage) clearSave(storage);
+  gameStarted = false;
+  selectedBusinessType = "restaurant";
+  state = createInitialState();
+  $("#startupScreen").classList.remove("hidden");
+  $("#closureScreen").classList.add("hidden");
+  showSaveStatus("자동 저장", "");
+  renderStartup();
+  render({ save: false });
+  updateMenuCostPreview();
+}
+
 function render(options: { save?: boolean } = {}): void {
   const module = getIndustryModule(state.businessType);
   $("#sceneTitle").textContent = state.businessName;
@@ -1018,7 +1145,25 @@ function render(options: { save?: boolean } = {}): void {
   $("#reportList").innerHTML = state.history.length
     ? state.history.slice(0, 7).map(renderReport).join("")
     : '<p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p>';
-  $("#businessStatus").textContent = state.cash > 0 ? "영업 준비" : "자금 위험";
+  const health = getFinancialHealth(state);
+  const recoveryTips = getRecoveryAdvice(state);
+  const goalProgress = getGoalProgress(state);
+  const completedGoalCount = goalProgress.filter((goal) => goal.completed).length;
+  const statusPill = $<HTMLSpanElement>("#businessStatus");
+  statusPill.textContent = health.label;
+  statusPill.className = `status-pill risk-${health.level}`;
+  $("#goalBadge").textContent =
+    completedGoalCount === goalProgress.length
+      ? "모두 달성"
+      : `${completedGoalCount} / ${goalProgress.length} 단계`;
+  $("#goalPanelBody").innerHTML = renderGoalPanel(goalProgress);
+  const riskBadge = $<HTMLSpanElement>("#riskBadge");
+  riskBadge.textContent = health.label;
+  riskBadge.className = `grade-badge risk-badge risk-${health.level}`;
+  $("#riskPanelBody").innerHTML = renderRiskPanel(health, recoveryTips);
+  const closed = state.closedOn !== null;
+  $("#closureScreen").classList.toggle("hidden", !closed);
+  if (closed) renderClosure(health, recoveryTips);
   const seat = getSeatUpgrade(state);
   const kitchen = getKitchenEquipment(state);
   const interior = getInteriorUpgrade(state);
@@ -1550,6 +1695,7 @@ $("#hireKitchen").addEventListener("click", () => {
   render();
 });
 $("#openBusiness").addEventListener("click", () => {
+  if (state.closedOn !== null) return;
   state = runBusinessDay(state);
   render();
 });
@@ -1611,17 +1757,10 @@ $("#startBusiness").addEventListener("click", () => {
 
 $("#newGame").addEventListener("click", () => {
   if (!window.confirm("저장된 경영을 지우고 새 게임을 시작할까?")) return;
-  const storage = getSaveStorage();
-  if (storage) clearSave(storage);
-  gameStarted = false;
-  selectedBusinessType = "restaurant";
-  state = createInitialState();
-  $("#startupScreen").classList.remove("hidden");
-  showSaveStatus("자동 저장", "");
-  renderStartup();
-  render({ save: false });
-  updateMenuCostPreview();
+  resetGame();
 });
+
+$("#restartAfterClosure").addEventListener("click", resetGame);
 
 const savedGame = readSavedGame();
 let startupMessage = "";

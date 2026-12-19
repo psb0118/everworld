@@ -304,6 +304,8 @@ export interface BusinessState {
   businessType: BusinessTypeId;
   day: number;
   cash: number;
+  cashShortageDays: number;
+  closedOn: number | null;
   totalRevenue: number;
   totalNetProfit: number;
   reputation: number;
@@ -528,6 +530,38 @@ export interface MarketExpansionState {
   totalRegionalProfit: number;
 }
 
+export type FinancialRiskLevel = "healthy" | "caution" | "warning" | "critical" | "closed";
+
+export interface FinancialHealth {
+  level: FinancialRiskLevel;
+  label: string;
+  message: string;
+  cash: number;
+  dailyFixedCost: number;
+  fixedCostCoverageDays: number;
+  negativeCashDays: number;
+  remainingNegativeDays: number;
+}
+
+export interface RecoveryTip {
+  id: string;
+  title: string;
+  detail: string;
+  targetId?: string;
+  actionLabel?: string;
+}
+
+export interface GoalProgress {
+  id: string;
+  title: string;
+  description: string;
+  current: number;
+  target: number;
+  completed: boolean;
+  percent: number;
+  valueLabel: string;
+}
+
 export const ECONOMY = {
   startingCash: 18_000,
   startingStaff: 2,
@@ -728,6 +762,12 @@ export const FINANCE_POLICY = {
   creditLimitPerReputation: 20,
   dailyInterestRate: 0.003,
   autoRepayReserve: 500,
+} as const;
+
+export const BANKRUPTCY_POLICY = {
+  maxNegativeCashDays: 3,
+  warningFixedCostDays: 1,
+  cautionFixedCostDays: 3,
 } as const;
 
 export const ACQUISITION_POLICY = {
@@ -1891,6 +1931,8 @@ export function createInitialState(businessType: BusinessTypeId = "restaurant"):
     businessType: definition.id,
     day: 1,
     cash: definition.startingCash,
+    cashShortageDays: 0,
+    closedOn: null,
     totalRevenue: 0,
     totalNetProfit: 0,
     reputation: definition.startingReputation,
@@ -2721,6 +2763,319 @@ export function setAutoRepay(
   return { state: { ...state, finance: { ...state.finance, autoRepay: enabled } }, updated: true };
 }
 
+function formatWon(value: number): string {
+  return `${Math.round(value * 1_000).toLocaleString("ko-KR")}원`;
+}
+
+function estimateStoreFixedCost(store: BusinessState): number {
+  const baseWages =
+    store.employees.reduce((sum, employee) => sum + employee.dailyWage, 0) +
+    (store.manager ? store.manager.dailyWage : 0);
+  const wages = baseWages * getLaborCostMultiplier(store.macro);
+  const rent = getDistrict(store).dailyRent;
+  const utilities = Math.round(
+    ECONOMY.dailyUtilities * getIndustryModule(store.businessType).utilitiesMultiplier,
+  );
+  return wages + rent + utilities;
+}
+
+export function getEstimatedDailyFixedCost(state: BusinessState): number {
+  let total = estimateStoreFixedCost(state);
+  if (state.secondBranch) total += estimateStoreFixedCost(state.secondBranch);
+  if (state.finance.loan) total += state.finance.loan.principal * getLoanDailyInterestRate(state);
+  return Math.round(total * 100) / 100;
+}
+
+export function getFinancialHealth(state: BusinessState): FinancialHealth {
+  const cash = state.cash;
+  const dailyFixedCost = getEstimatedDailyFixedCost(state);
+  const coverage =
+    dailyFixedCost > 0 ? Math.round((Math.max(0, cash) / dailyFixedCost) * 10) / 10 : 0;
+  const maxDays = BANKRUPTCY_POLICY.maxNegativeCashDays;
+
+  if (state.closedOn !== null) {
+    return {
+      level: "closed",
+      label: "폐업",
+      message: `제 ${state.closedOn}일 영업을 끝으로 현금이 ${maxDays}일 연속 마이너스가 되어 폐업했어.`,
+      cash,
+      dailyFixedCost,
+      fixedCostCoverageDays: 0,
+      negativeCashDays: state.cashShortageDays,
+      remainingNegativeDays: 0,
+    };
+  }
+  if (cash < 0) {
+    const remaining = Math.max(0, maxDays - state.cashShortageDays);
+    const streakText =
+      state.cashShortageDays > 0
+        ? `현금이 ${state.cashShortageDays}일 연속 마이너스야. `
+        : "현금이 마이너스야. ";
+    return {
+      level: "critical",
+      label: remaining > 0 ? `폐업 위험 · ${remaining}일 남음` : "폐업 위험",
+      message: `${streakText}${remaining}일 더 마이너스가 이어지면 폐업해. 대출이나 고정비 절감으로 바로 현금을 늘려.`,
+      cash,
+      dailyFixedCost,
+      fixedCostCoverageDays: 0,
+      negativeCashDays: state.cashShortageDays,
+      remainingNegativeDays: remaining,
+    };
+  }
+  if (cash < dailyFixedCost * BANKRUPTCY_POLICY.warningFixedCostDays) {
+    return {
+      level: "warning",
+      label: "자금 부족",
+      message: `현금이 하루 고정비(${formatWon(dailyFixedCost)})보다 적어. 다음 영업일 지출을 감당하지 못하면 현금이 마이너스로 떨어질 수 있어.`,
+      cash,
+      dailyFixedCost,
+      fixedCostCoverageDays: coverage,
+      negativeCashDays: 0,
+      remainingNegativeDays: maxDays,
+    };
+  }
+  if (cash < dailyFixedCost * BANKRUPTCY_POLICY.cautionFixedCostDays) {
+    return {
+      level: "caution",
+      label: "현금 주의",
+      message: `현금이 고정비 ${BANKRUPTCY_POLICY.cautionFixedCostDays}일분 미만이야. 지출을 늘리기 전에 현금 여유를 더 만들어 둬.`,
+      cash,
+      dailyFixedCost,
+      fixedCostCoverageDays: coverage,
+      negativeCashDays: 0,
+      remainingNegativeDays: maxDays,
+    };
+  }
+  return {
+    level: "healthy",
+    label: "안정 운영",
+    message: `현금이 고정비 ${coverage.toFixed(1)}일분 있어. 지금은 자금 위험이 낮아.`,
+    cash,
+    dailyFixedCost,
+    fixedCostCoverageDays: coverage,
+    negativeCashDays: 0,
+    remainingNegativeDays: maxDays,
+  };
+}
+
+export function getRecoveryAdvice(state: BusinessState): RecoveryTip[] {
+  if (state.closedOn !== null) {
+    return [
+      {
+        id: "prepare-loan",
+        title: "현금이 마이너스가 되기 전에 대출 활용",
+        detail: "현금이 0원 아래로 내려가기 전에 대출 한도와 하루 이자를 확인하고 운전 자금을 확보해.",
+      },
+      {
+        id: "cut-fixed",
+        title: "고정비와 자동 발주부터 줄이기",
+        detail: "당장 현금이 부족하면 매니저·직원 수와 자동 발주를 줄이고, 임박 재료 할인으로 폐기 손실을 막아.",
+      },
+      {
+        id: "check-loss",
+        title: "매일 보고서에서 적자 원인 확인",
+        detail: "일일 보고서의 매출·재료비·인건비·임대료를 비교해 가격, 메뉴, 직원 수를 조정해.",
+      },
+    ];
+  }
+  const health = getFinancialHealth(state);
+  const risk = health.level === "critical" || health.level === "warning" || health.level === "caution";
+  const latest = state.history[0];
+  const tips: RecoveryTip[] = [];
+  if (risk) {
+    if (!state.finance.loan) {
+      const limit = getCreditLimit(state);
+      if (limit >= FINANCE_POLICY.minLoan) {
+        const dailyRate = getLoanDailyInterestRate(state);
+        tips.push({
+          id: "loan",
+          title: "대출로 운전 자금 확보",
+          detail: `대출 한도는 ${formatWon(limit)}이고 하루 이자율은 ${(dailyRate * 100).toFixed(3)}%야. 대출을 받아 현금이 마이너스로 가는 것을 먼저 막아.`,
+          targetId: "financePanel",
+          actionLabel: "대출 확인",
+        });
+      }
+    } else if (state.finance.autoRepay) {
+      tips.push({
+        id: "auto-repay",
+        title: "자동 상환 잠시 끄기",
+        detail: "현금이 부족할 때 자동 상환을 켜 두면 현금이 회복되자마자 다시 줄 수 있어. 자금이 안정될 때까지 자동 상환을 꺼 둬.",
+        targetId: "financePanel",
+        actionLabel: "상환 설정",
+      });
+    }
+    if (state.manager) {
+      tips.push({
+        id: "manager",
+        title: "매니저 급여 줄이기",
+        detail: `매니저 하루 급여는 ${formatWon(state.manager.dailyWage)}이야. 위기를 넘길 때는 해고해서 고정비를 낮출 수 있어.`,
+        targetId: "managerPanel",
+        actionLabel: "매니저 관리",
+      });
+    }
+    if (state.employees.length > 1) {
+      const wageSum = state.employees.reduce((sum, employee) => sum + employee.dailyWage, 0);
+      tips.push({
+        id: "staff",
+        title: "직원 수와 급여 점검",
+        detail: `직원 ${state.employees.length}명의 하루 급여는 ${formatWon(wageSum)}이야. 최소 1명까지 줄일 수 있으니 손님 수에 비해 많으면 해고하거나 급여를 낮춰.`,
+        targetId: "staffList",
+        actionLabel: "직원 관리",
+      });
+    }
+    if (state.autoOrderRules.some((rule) => rule.enabled)) {
+      tips.push({
+        id: "auto-order",
+        title: "자동 발주 잠시 끄기",
+        detail: "자동 발주는 영업 시작 전에 현금을 먼저 써. 현금이 부족할 때는 자동 발주를 끄고 꼭 필요한 재료만 소량 구매해.",
+        targetId: "ingredientList",
+        actionLabel: "재고 관리",
+      });
+    }
+    const hasExpiring = state.ingredientBatches.some(
+      (batch) => batch.quantity > 0 && batch.expiresOn <= state.day + EXPIRY_POLICY.soonDays,
+    );
+    if (hasExpiring && !state.discountExpiring && !isAutoManageActive(state)) {
+      tips.push({
+        id: "expiry",
+        title: "임박 재료 할인 켜기",
+        detail: "오늘·내일 만료되는 재료를 할인 판매하면 폐기 손실과 위생 하락을 줄일 수 있어.",
+        targetId: "discountExpiring",
+        actionLabel: "할인 설정",
+      });
+    }
+    if (state.hygiene < HYGIENE_POLICY.lowThreshold) {
+      tips.push({
+        id: "hygiene",
+        title: "매장 청소하기",
+        detail: `위생이 ${state.hygiene.toFixed(1)}점이라 리뷰와 평판이 내려갈 수 있어. 청소로 위생을 올리고 손님을 지켜.`,
+        targetId: "cleanStore",
+        actionLabel: "매장 청소",
+      });
+    }
+    const unavailableMenus = state.menus.filter((menu) => !canPrepareMenu(state, menu)).length;
+    if (unavailableMenus > 0) {
+      tips.push({
+        id: "stock",
+        title: "팔 수 있는 메뉴부터 채우기",
+        detail: `재료가 부족해 팔 수 없는 메뉴가 ${unavailableMenus}개 있어. 남은 재료로 만들 수 있는 메뉴를 먼저 팔거나 부족한 재료를 소량 구매해.`,
+        targetId: "ingredientList",
+        actionLabel: "재료 확인",
+      });
+    }
+  }
+  if (latest && latest.netProfit < 0) {
+    tips.push({
+      id: "loss",
+      title: "적자 원인 점검",
+      detail: `제 ${latest.day}일 영업은 매출 ${formatWon(latest.revenue)}, 순이익 ${formatWon(latest.netProfit)}이었어. 재료비·인건비·임대료 중 큰 항목을 줄이거나 가격을 조정해.`,
+      targetId: "reportList",
+      actionLabel: "보고서 보기",
+    });
+  } else if (risk && state.menus.length > 0) {
+    const averagePrice =
+      state.menus.reduce((sum, menu) => sum + getEffectiveMenuPrice(state, menu), 0) / state.menus.length;
+    if (averagePrice > state.competitorPrice * 1.1) {
+      tips.push({
+        id: "price",
+        title: "가격 경쟁력 점검",
+        detail: `평균 판매가가 경쟁 가격(${formatWon(state.competitorPrice)})보다 높아. 손님이 줄 수 있으니 인기 메뉴 중심으로 가격을 조정해.`,
+        targetId: "menuList",
+        actionLabel: "메뉴 관리",
+      });
+    }
+  }
+  return tips;
+}
+
+interface GoalDefinition {
+  id: string;
+  title: string;
+  description: string;
+  target: number;
+  getCurrent(state: BusinessState): number;
+  formatValue(current: number, target: number, completed: boolean): string;
+}
+
+const BUSINESS_GOALS: readonly GoalDefinition[] = [
+  {
+    id: "first-sale",
+    title: "첫 영업 완료",
+    description: "하루 영업을 마치고 첫 손님과 매출을 만들어 봐.",
+    target: 1,
+    getCurrent: (state) => Math.max(0, state.day - 1),
+    formatValue: (current, target) => `${Math.min(current, target)} / ${target}일`,
+  },
+  {
+    id: "revenue-5m",
+    title: "누적 매출 500만원",
+    description: "가격과 메뉴를 관리해 누적 매출 500만원을 넘겨 봐.",
+    target: 5_000,
+    getCurrent: (state) => state.totalRevenue,
+    formatValue: (current, target) => `${formatWon(Math.min(current, target))} / ${formatWon(target)}`,
+  },
+  {
+    id: "reviews-12",
+    title: "고객 리뷰 12개 모으기",
+    description: "위생과 서비스를 챙겨 손님 리뷰를 12개까지 모아.",
+    target: 12,
+    getCurrent: (state) => state.brandReviewCount,
+    formatValue: (current, target) => `${Math.min(current, target)}개 / ${target}개`,
+  },
+  {
+    id: "second-store",
+    title: "두 번째 매장 개설",
+    description: "현금을 모아 다른 상권에 두 번째 매장을 열어.",
+    target: 1,
+    getCurrent: (state) => (state.secondBranch ? 1 : 0),
+    formatValue: (_current, _target, completed) => (completed ? "개설 완료" : "미개설"),
+  },
+  {
+    id: "headquarters",
+    title: "본사 설립",
+    description: "두 번째 매장을 연 뒤 본사를 세워 물류와 공동 구매를 시작해.",
+    target: 1,
+    getCurrent: (state) => (state.headquarters.established ? 1 : 0),
+    formatValue: (_current, _target, completed) => (completed ? "설립 완료" : "미설립"),
+  },
+  {
+    id: "franchise",
+    title: "프랜차이즈 설립",
+    description: "본사 설립 뒤 프랜차이즈를 시작해 로열티 수익을 만들어.",
+    target: 1,
+    getCurrent: (state) => (state.franchise.established ? 1 : 0),
+    formatValue: (_current, _target, completed) => (completed ? "설립 완료" : "미설립"),
+  },
+  {
+    id: "expansion",
+    title: "기업 확장",
+    description: "자회사 1곳을 인수하거나 지역·국가 시장 1곳에 진출해.",
+    target: 1,
+    getCurrent: (state) =>
+      state.acquisition.subsidiaries.length +
+      state.marketExpansion.regions.filter((region) => region.entered).length,
+    formatValue: (current, target) => `${Math.min(current, target)} / ${target}곳`,
+  },
+];
+
+export function getGoalProgress(state: BusinessState): GoalProgress[] {
+  return BUSINESS_GOALS.map((goal) => {
+    const rawCurrent = Math.max(0, goal.getCurrent(state));
+    const current = Math.min(rawCurrent, goal.target);
+    const completed = rawCurrent >= goal.target;
+    return {
+      id: goal.id,
+      title: goal.title,
+      description: goal.description,
+      current,
+      target: goal.target,
+      completed,
+      percent: goal.target > 0 ? Math.round(Math.min(100, (rawCurrent / goal.target) * 100)) : 100,
+      valueLabel: goal.formatValue(rawCurrent, goal.target, completed),
+    };
+  });
+}
+
 export function isAutoManageActive(state: BusinessState): boolean {
   return state.manager !== null && state.autoManage;
 }
@@ -3358,6 +3713,9 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     }
   }
   const netCashFlow = operatingCashFlow - loanRepayment;
+  const cashShortageDays = cashAfter < 0 ? state.cashShortageDays + 1 : 0;
+  const closedOn =
+    cashAfter < 0 && cashShortageDays >= BANKRUPTCY_POLICY.maxNegativeCashDays ? state.day : null;
   const serviceRatio = customersWanted === 0 ? 1 : customersServed / customersWanted;
   const hygiene = clamp(
     Math.round(
@@ -3478,6 +3836,8 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
     ...state,
     day,
     cash: cashAfter,
+    cashShortageDays,
+    closedOn,
     totalRevenue: state.totalRevenue + revenue,
     totalNetProfit: state.totalNetProfit + netProfit,
     reputation: reputationAfter,
@@ -3501,6 +3861,7 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
 }
 
 export function runBusinessDay(state: BusinessState): BusinessState {
+  if (state.closedOn !== null) return state;
   if (!state.secondBranch) return runSingleBusinessDay(state);
   const mainNext = runSingleBusinessDay({ ...state, secondBranch: null });
   const branchInput: BusinessState = {
@@ -3513,9 +3874,18 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   const branchNext = runSingleBusinessDay(branchInput);
   const mainReport = mainNext.history[0];
   const branchReport = branchNext.history[0];
-  const storedBranch: BusinessState = { ...branchNext, cash: 0 };
+  const finalCash = branchNext.cash;
+  const cashShortageDays = finalCash < 0 ? state.cashShortageDays + 1 : 0;
+  const closedOn =
+    finalCash < 0 && cashShortageDays >= BANKRUPTCY_POLICY.maxNegativeCashDays ? state.day : null;
+  const storedBranch: BusinessState = {
+    ...branchNext,
+    cash: 0,
+    cashShortageDays: 0,
+    closedOn: null,
+  };
   if (!mainReport || !branchReport) {
-    return { ...mainNext, cash: branchNext.cash, secondBranch: storedBranch };
+    return { ...mainNext, cash: finalCash, cashShortageDays, closedOn, secondBranch: storedBranch };
   }
   const branchResult: BranchResult = {
     branchId: "second-branch",
@@ -3538,7 +3908,9 @@ export function runBusinessDay(state: BusinessState): BusinessState {
   };
   return {
     ...mainNext,
-    cash: branchNext.cash,
+    cash: finalCash,
+    cashShortageDays,
+    closedOn,
     secondBranch: storedBranch,
     history: [combinedReport, ...mainNext.history.slice(1)],
   };
