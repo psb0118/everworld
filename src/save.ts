@@ -94,7 +94,8 @@ function isRecipeRequirement(value: unknown): boolean {
     isRecord(value) &&
     typeof value.ingredientId === "string" &&
     ingredientIds.has(value.ingredientId) &&
-    isFiniteNumber(value.quantity)
+    isFiniteNumber(value.quantity) &&
+    value.quantity > 0
   );
 }
 
@@ -141,6 +142,7 @@ function isIngredientBatch(value: unknown): boolean {
     typeof value.ingredientId === "string" &&
     ingredientIds.has(value.ingredientId) &&
     isFiniteNumber(value.quantity) &&
+    value.quantity > 0 &&
     isFiniteNumber(value.purchasedOn) &&
     isFiniteNumber(value.expiresOn)
   );
@@ -166,8 +168,11 @@ function isSupplierOrder(value: unknown): boolean {
     typeof value.ingredientId === "string" &&
     ingredientIds.has(value.ingredientId) &&
     isFiniteNumber(value.quantity) &&
+    value.quantity > 0 &&
     isFiniteNumber(value.unitPrice) &&
+    value.unitPrice >= 0 &&
     isFiniteNumber(value.totalCost) &&
+    value.totalCost >= 0 &&
     isFiniteNumber(value.orderedOn) &&
     isFiniteNumber(value.baseArrivesOn) &&
     isFiniteNumber(value.delayDays) &&
