@@ -122,6 +122,7 @@ import {
 } from "./simulation";
 import { clearSave, loadSave, writeSave, type SaveLoadResult } from "./save";
 import { buildStoreSceneModel, createStoreScene, type StoreSceneController } from "./storeScene";
+import { SCREEN_TABS, getScreenForTargetId, resolveInitialScreen, type ScreenId } from "./uiScreens";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("앱 컨테이너를 찾을 수 없습니다.");
@@ -248,18 +249,15 @@ app.innerHTML = `
       <button id="newGame" type="button" class="new-game-button">새 게임</button>
     </div>
   </header>
-  <nav class="section-nav" aria-label="구역 이동">
-    <a class="section-tab active" href="#todoSection">오늘 할 일</a>
-    <a class="section-tab" href="#sceneSection">매장</a>
-    <a class="section-tab" href="#goalSection">목표</a>
-    <a class="section-tab" href="#opsSection">운영</a>
-    <a class="section-tab" href="#financeSection">자금</a>
-    <a class="section-tab" href="#branchSection">확장</a>
-    <a class="section-tab" href="#reportSection">기록</a>
-  </nav>
   </div>
+  <nav class="section-nav" aria-label="화면 전환">
+    ${SCREEN_TABS.map(
+      (tab) =>
+        `<a class="section-tab${tab.id === "today" ? " active" : ""}" href="#${tab.panelId}" data-screen-tab="${tab.id}" aria-controls="${tab.panelId}"${tab.id === "today" ? ' aria-current="page"' : ""}>${tab.label}</a>`,
+    ).join("\n    ")}
+  </nav>
   <main class="layout">
-    <section class="main-column">
+    <div class="screen screen-today" id="todayScreen" data-screen="today">
       <div class="intro-row">
         <div><p class="eyebrow">나의 첫 가게</p><h1 id="introTitle">작은 식당에서 시작하기</h1><p class="muted" id="introDescription">메뉴와 재료를 관리하며 단골을 만들어 봐.</p></div>
         <span class="status-pill" id="businessStatus">영업 준비</span>
@@ -269,6 +267,12 @@ app.innerHTML = `
         <div id="firstGoalGuide" class="first-goal-guide" hidden></div>
         <div id="todoChecklist" class="todo-list"></div>
       </section>
+      <section class="panel risk-panel" id="riskSection">
+        <div class="section-heading"><div><p class="eyebrow">현금 점검</p><h2>자금 위험과 회복 안내</h2></div><span class="grade-badge risk-badge" id="riskBadge">-</span></div>
+        <div id="riskPanelBody"></div>
+      </section>
+    </div>
+    <div class="screen screen-store" id="storeScreen" data-screen="store" hidden>
       <section class="scene-card" id="sceneSection">
         <div class="scene-heading"><div><p class="eyebrow">매장 풍경</p><h2 id="sceneTitle">우리 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
         <div class="scene-stage">
@@ -277,15 +281,7 @@ app.innerHTML = `
         </div>
         <div class="scene-foot"><span id="sceneSummary">직원 2명 · 시설 1단계</span><span>영업일 제 <b id="sceneDay">1</b>일</span></div>
       </section>
-      <section class="panel goal-panel" id="goalSection">
-        <div class="section-heading"><div><p class="eyebrow">목표 수첩</p><h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
-        <div id="goalPanelBody"></div>
-      </section>
-      <section class="panel risk-panel">
-        <div class="section-heading"><div><p class="eyebrow">현금 점검</p><h2>자금 위험과 회복 안내</h2></div><span class="grade-badge risk-badge" id="riskBadge">-</span></div>
-        <div id="riskPanelBody"></div>
-      </section>
-      <section class="panel brand-panel">
+      <section class="panel brand-panel" id="brandSection">
         <div class="section-heading"><div><p class="eyebrow">가게 이름값</p><h2>매장 등급과 브랜드 평판</h2></div><span class="grade-badge" id="storeGradeBadge">-</span></div>
         <div class="brand-summary">
           <div><small>브랜드 평판</small><strong id="brandReputation">-</strong></div>
@@ -296,6 +292,14 @@ app.innerHTML = `
         <p id="gradeNextText" class="hint">-</p>
         <div id="gradeList" class="grade-list"></div>
       </section>
+    </div>
+    <div class="screen screen-goal" id="goalScreen" data-screen="goal" hidden>
+      <section class="panel goal-panel" id="goalSection">
+        <div class="section-heading"><div><p class="eyebrow">목표 수첩</p><h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
+        <div id="goalPanelBody"></div>
+      </section>
+    </div>
+    <div class="screen screen-expand" id="expandScreen" data-screen="expand" hidden>
       <section class="panel branch-panel expandable-panel" id="branchSection">
         <div class="section-heading"><div><p class="eyebrow">두 번째 가게</p><h2>두 번째 매장과 지점별 손익</h2></div><div class="heading-tools"><span class="grade-badge" id="branchBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="branch" aria-expanded="false" aria-controls="branchPanel" hidden>펼치기</button></div></div>
         <p class="panel-lock-note" id="branchLockNote" hidden></p>
@@ -316,21 +320,25 @@ app.innerHTML = `
         <p class="panel-lock-note" id="acquisitionLockNote" hidden></p>
         <div id="acquisitionPanel" class="panel-body"></div>
       </section>
-      <section class="finance-panel panel" id="financeSection">
-        <div class="section-heading"><div><p class="eyebrow">장부</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
-        <div id="financePanel"></div>
-      </section>
       <section class="region-panel panel expandable-panel" id="regionSection">
         <div class="section-heading"><div><p class="eyebrow">더 넓은 시장</p><h2>지역·국가 시장과 거시경제</h2></div><div class="heading-tools"><span class="grade-badge" id="regionBadge">-</span><button type="button" class="panel-toggle" data-toggle-panel="region" aria-expanded="false" aria-controls="regionPanel" hidden>펼치기</button></div></div>
         <p class="panel-lock-note" id="regionLockNote" hidden></p>
         <div id="regionPanel" class="panel-body"></div>
       </section>
+    </div>
+    <div class="screen screen-finance" id="financeScreen" data-screen="finance" hidden>
+      <section class="finance-panel panel" id="financeSection">
+        <div class="section-heading"><div><p class="eyebrow">장부</p><h2>대출·이자·세금·현금 흐름</h2></div><span class="grade-badge" id="financeBadge">-</span></div>
+        <div id="financePanel"></div>
+      </section>
+    </div>
+    <div class="screen screen-report" id="reportScreen" data-screen="report" hidden>
       <section class="report-card" id="reportSection">
         <div class="section-heading"><div><p class="eyebrow">영업 일지</p><h2>최근 경영 기록</h2></div><span class="muted">최근 7일</span></div>
         <div id="reportList" class="report-list"><p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p></div>
       </section>
-    </section>
-    <aside class="management-column">
+    </div>
+    <div class="screen screen-ops" id="opsScreen" data-screen="ops" hidden>
       <section class="panel" id="opsSection">
         <div id="storeTabs" class="store-tabs" role="tablist" aria-label="운영 매장 선택"></div>
         <div class="quick-settings" id="quickSettings">
@@ -401,7 +409,7 @@ app.innerHTML = `
         <button id="openBusiness" class="primary-button">하루 영업 시작</button>
         <p class="hint bottom-hint">메뉴 가격은 손님 수와 메뉴별 판매 비중에 영향을 줘. 재료가 모자란 메뉴는 판매되지 않아.</p>
       </section>
-      <section class="panel market-panel">
+      <section class="panel market-panel" id="marketSection">
         <div class="section-heading"><div><p class="eyebrow">동네 시장</p><h2>주변 상권</h2></div></div>
         <div class="market-row"><span id="competitorLabel">경쟁 식당 평균 가격</span><strong id="competitorValue">-</strong></div>
         <div class="market-row"><span>지역 경기 지수</span><strong id="economyValue">-</strong></div>
@@ -421,8 +429,17 @@ app.innerHTML = `
         <div id="districtList" class="district-list"></div>
         <p class="hint">상권을 옮기면 이전 비용 ${money(DISTRICT_POLICY.movingCost)}이 들어. 상권마다 유동 인구·소비력·경쟁 강도·임대료가 달라.</p>
       </section>
-    </aside>
+    </div>
   </main>
+  <div class="action-bar" id="actionBar" role="region" aria-label="영업 바로가기">
+    <div class="action-summary">
+      <span class="action-day">제 <b id="actionDay">1</b>일</span>
+      <strong id="actionCash" class="action-cash">-</strong>
+      <span id="actionStatus" class="status-pill action-status">영업 준비</span>
+    </div>
+    <button id="runDayAction" type="button" class="action-run">하루 영업 시작</button>
+    <p id="actionNotice" class="action-notice" role="status" aria-live="polite"></p>
+  </div>
   <footer class="footer">장사왕 · 사업 경영 시뮬레이션 · v0.1.3</footer>
 `;
 
@@ -1540,6 +1557,11 @@ function render(options: { save?: boolean } = {}): void {
   const statusPill = $<HTMLSpanElement>("#businessStatus");
   statusPill.textContent = health.label;
   statusPill.className = `status-pill risk-${health.level}`;
+  $("#actionDay").textContent = String(state.day);
+  $("#actionCash").textContent = money(state.cash);
+  $<HTMLSpanElement>("#actionStatus").textContent = health.label;
+  $<HTMLSpanElement>("#actionStatus").className = `status-pill action-status risk-${health.level}`;
+  $<HTMLButtonElement>("#runDayAction").disabled = state.closedOn !== null;
   $("#goalBadge").textContent =
     completedGoalCount === goalProgress.length
       ? "모두 달성"
@@ -1629,14 +1651,15 @@ function persistState(): void {
 let actionMessageTimer: number | undefined;
 
 function showMessage(message: string): void {
-  const button = $("#openBusiness");
+  const notice = $<HTMLParagraphElement>("#actionNotice");
   if (actionMessageTimer !== undefined) window.clearTimeout(actionMessageTimer);
-  else button.dataset.baseLabel = button.textContent ?? "하루 영업 시작";
-  button.textContent = message;
+  notice.textContent = message;
+  notice.classList.add("visible");
   actionMessageTimer = window.setTimeout(() => {
-    button.textContent = button.dataset.baseLabel ?? "하루 영업 시작";
+    notice.classList.remove("visible");
+    notice.textContent = "";
     actionMessageTimer = undefined;
-  }, 1_400);
+  }, 2_200);
 }
 
 let menuNoticeTimer: number | undefined;
@@ -2087,6 +2110,7 @@ $("#autoPresetButtons").addEventListener("click", (event) => {
 });
 
 $("#openBusiness").addEventListener("click", runBusinessDayFromUi);
+$("#runDayAction").addEventListener("click", runBusinessDayFromUi);
 
 $("#todoChecklist").addEventListener("click", (event) => {
   const target = event.target;
@@ -2180,54 +2204,71 @@ $("#newGame").addEventListener("click", () => {
 
 $("#restartAfterClosure").addEventListener("click", resetGame);
 
-const topShell = document.querySelector<HTMLElement>(".top-shell");
-const sectionTabs = [...document.querySelectorAll<HTMLAnchorElement>(".section-tab")];
-let activeTabFrame: number | undefined;
+const stickyNav = document.querySelector<HTMLElement>(".section-nav");
+const screenElements = [...document.querySelectorAll<HTMLElement>(".screen")];
+const screenTabs = [...document.querySelectorAll<HTMLAnchorElement>("[data-screen-tab]")];
 
 function updateShellOffset(): void {
-  if (!topShell) return;
-  document.documentElement.style.setProperty("--shell-offset", `${topShell.offsetHeight + 16}px`);
+  if (!stickyNav) return;
+  document.documentElement.style.setProperty("--shell-offset", `${stickyNav.offsetHeight + 16}px`);
 }
 
-function updateActiveSectionTab(): void {
-  activeTabFrame = undefined;
-  if (!sectionTabs.length) return;
-  let activeHref = sectionTabs[0]?.getAttribute("href") ?? "";
-  if (window.scrollY > 24) {
-    const offset = (topShell?.offsetHeight ?? 0) + 52;
-    let bestTop = -Infinity;
-    for (const tab of sectionTabs) {
-      const href = tab.getAttribute("href");
-      if (!href) continue;
-      const target = document.querySelector<HTMLElement>(href);
-      if (!target) continue;
-      const top = target.getBoundingClientRect().top;
-      if (top <= offset && top > bestTop) {
-        bestTop = top;
-        activeHref = href;
-      }
-    }
+function showScreen(screenId: ScreenId): void {
+  if (!screenElements.some((screen) => screen.dataset.screen === screenId)) return;
+  for (const screen of screenElements) {
+    screen.hidden = screen.dataset.screen !== screenId;
   }
-  for (const tab of sectionTabs) {
-    const active = tab.getAttribute("href") === activeHref;
+  for (const tab of screenTabs) {
+    const active = tab.dataset.screenTab === screenId;
     tab.classList.toggle("active", active);
-    if (active) tab.setAttribute("aria-current", "location");
+    if (active) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
 }
 
-window.addEventListener(
-  "scroll",
-  () => {
-    if (activeTabFrame !== undefined) return;
-    activeTabFrame = window.requestAnimationFrame(updateActiveSectionTab);
-  },
-  { passive: true },
-);
-window.addEventListener("resize", () => {
-  updateShellOffset();
-  updateActiveSectionTab();
+function revealHashTarget(rawId: string): void {
+  const id = rawId.replace(/^#/, "");
+  const target = id ? document.getElementById(id) : null;
+  const screenId =
+    getScreenForTargetId(id) ??
+    (target?.closest<HTMLElement>("[data-screen]")?.dataset.screen as ScreenId | undefined);
+  if (screenId) showScreen(screenId);
+  if (!target) return;
+  window.requestAnimationFrame(() => {
+    if (target.classList.contains("screen")) window.scrollTo({ top: 0, behavior: "instant" });
+    else target.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  if (id) window.history.replaceState(null, "", `#${id}`);
+}
+
+document.addEventListener("click", (event) => {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const link = target.closest<HTMLAnchorElement>('a[href^="#"]');
+  if (!link) return;
+  const href = link.getAttribute("href") ?? "";
+  if (href === "#") return;
+  const id = href.slice(1);
+  if (!document.getElementById(id)) return;
+  event.preventDefault();
+  revealHashTarget(id);
 });
+
+function applyInitialLocation(): void {
+  const rawId = window.location.hash.replace(/^#/, "");
+  showScreen(resolveInitialScreen(window.location.hash));
+  if (!rawId) return;
+  const target = document.getElementById(rawId);
+  if (!target) return;
+  window.requestAnimationFrame(() => {
+    if (target.classList.contains("screen")) window.scrollTo({ top: 0, behavior: "instant" });
+    else target.scrollIntoView({ block: "start" });
+  });
+}
+
+window.addEventListener("hashchange", applyInitialLocation);
+window.addEventListener("resize", updateShellOffset);
 if (document.fonts?.ready) void document.fonts.ready.then(updateShellOffset);
 
 const savedGame = readSavedGame();
@@ -2246,6 +2287,6 @@ window.addEventListener("beforeunload", () => storeScene?.dispose(), { once: tru
 render({ save: false });
 if (savedGame.ok) showSaveStatus("불러옴", savedGame.savedAt);
 updateShellOffset();
-updateActiveSectionTab();
+applyInitialLocation();
 updateMenuCostPreview();
 if (import.meta.hot) import.meta.hot.dispose(() => storeScene?.dispose());
