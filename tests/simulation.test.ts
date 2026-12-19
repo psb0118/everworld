@@ -146,6 +146,17 @@ describe("restaurant menu and ingredient simulation", () => {
 
     const poorState = { ...state, cash: 1 };
     expect(buyIngredient(poorState, "pork", 20).purchased).toBe(0);
+
+    for (const negativeCash of [-1, -100, -10_000]) {
+      const insolventState = { ...state, cash: negativeCash };
+      const result = buyIngredient(insolventState, "pork", 20);
+      expect(result.state).toBe(insolventState);
+      expect(result.purchased).toBe(0);
+      expect(result.cost).toBe(0);
+      expect(result.state.cash).toBe(negativeCash);
+      expect(result.state.ingredients).toEqual(insolventState.ingredients);
+      expect(result.state.ingredientBatches).toEqual(insolventState.ingredientBatches);
+    }
   });
 
   it("marks a menu unavailable when any recipe ingredient is missing", () => {
