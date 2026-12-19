@@ -4,7 +4,9 @@ import {
   ACQUISITION_TARGETS,
   acquireCompany,
   BANKRUPTCY_POLICY,
+  AUTO_ORDER_PRESETS,
   BUSINESS_TYPES,
+  applyAutoOrderPreset,
   buyIngredient,
   calculateCookMinutes,
   canPrepareMenu,
@@ -25,6 +27,7 @@ import {
   FINANCE_POLICY,
   FRANCHISE_POLICY,
   getAccountingSummary,
+  getActiveAutoOrderPreset,
   getBrandAverageRating,
   getBusinessType,
   getCreditLimit,
@@ -51,6 +54,7 @@ import {
   getModuleIngredientUnit,
   getModuleSupplierName,
   getNextStoreGrade,
+  getRecommendedOrders,
   getRecoveryAdvice,
   getRegionMarketForecast,
   getSeatCapacity,
@@ -76,10 +80,12 @@ import {
   MENU_DEVELOPMENT,
   moveDistrict,
   openSecondBranch,
+  placeRecommendedOrders,
   placeSupplierOrder,
   recruitFranchisee,
   removeMenu,
   repayLoan,
+  restoreYesterdaySettings,
   runBusinessDay,
   SEAT_UPGRADES,
   SECOND_STORE_POLICY,
@@ -102,6 +108,7 @@ import {
   upgradeKitchen,
   upgradeLogistics,
   upgradeSeats,
+  type AutoOrderPresetId,
   type BusinessState,
   type BusinessTypeId,
   type DailyReport,
@@ -126,6 +133,64 @@ let sceneCleanup: (() => void) | undefined;
 const expiryDiscountPercent = Math.round(EXPIRY_POLICY.discountRate * 100);
 const expandablePanelIds: readonly ExpansionFeatureId[] = ["branch", "hq", "franchise", "acquisition", "region"];
 const expandedPanels = new Set<ExpansionFeatureId>();
+type StoreTab = "main" | "branch";
+let activeStore: StoreTab = "main";
+
+function getViewedState(): BusinessState {
+  if (activeStore === "branch" && state.secondBranch) {
+    return {
+      ...state.secondBranch,
+      headquarters: state.headquarters,
+      macro: state.macro,
+    };
+  }
+  return state;
+}
+
+function getOperatedStore(): BusinessState {
+  if (activeStore === "branch" && state.secondBranch) {
+    return {
+      ...state.secondBranch,
+      cash: state.cash,
+      cashShortageDays: 0,
+      closedOn: null,
+      headquarters: { ...state.headquarters },
+      macro: { ...state.macro },
+      secondBranch: null,
+    };
+  }
+  return state;
+}
+
+function commitStoreState(targetsBranch: boolean, next: BusinessState): void {
+  if (targetsBranch) {
+    state = {
+      ...state,
+      cash: next.cash,
+      secondBranch: {
+        ...next,
+        cash: 0,
+        cashShortageDays: 0,
+        closedOn: null,
+        secondBranch: null,
+      },
+    };
+    return;
+  }
+  state = next;
+}
+
+function updateActiveStore(transform: (store: BusinessState) => BusinessState): void {
+  const targetsBranch = activeStore === "branch" && state.secondBranch !== null;
+  commitStoreState(targetsBranch, transform(getOperatedStore()));
+}
+
+function mutateActiveStore<T extends { state: BusinessState }>(action: (store: BusinessState) => T): T {
+  const targetsBranch = activeStore === "branch" && state.secondBranch !== null;
+  const result = action(getOperatedStore());
+  commitStoreState(targetsBranch, result.state);
+  return result;
+}
 
 app.innerHTML = `
   <div id="startupScreen" class="startup-screen" role="dialog" aria-modal="true" aria-label="업종 선택 창업">
@@ -263,6 +328,11 @@ app.innerHTML = `
     </section>
     <aside class="management-column">
       <section class="panel" id="opsSection">
+        <div id="storeTabs" class="store-tabs" role="tablist" aria-label="운영 매장 선택"></div>
+        <div class="quick-settings" id="quickSettings">
+          <div class="quick-copy"><strong>어제 설정 다시 쓰기</strong><small id="yesterdaySettingsHint">하루 영업을 마치면 그날 설정이 저장돼요.</small></div>
+          <button id="repeatYesterday" type="button" class="buy-button" disabled>어제 설정 그대로</button>
+        </div>
         <div class="section-heading"><div><p class="eyebrow">매일 운영</p><h2 id="menuHeading">메뉴 관리</h2></div><span class="live-dot" id="menuCount">3개 메뉴</span></div>
         <div id="menuList" class="menu-list"></div>
         <div class="develop-block">
@@ -283,6 +353,16 @@ app.innerHTML = `
           <label class="toggle-row"><input type="checkbox" id="emergencyMenuAdjust"><span><b>긴급 메뉴 조정</b><small>재료가 모자라거나 품절된 메뉴의 손님을 다른 판매 가능한 메뉴로 돌려.</small></span></label>
         </div>
         <div class="section-heading ingredient-heading"><div><p class="eyebrow">재고</p><h2 id="ingredientHeading">식재료 관리</h2></div></div>
+        <div id="orderAssistant" class="assistant-block">
+          <div class="control-label"><span>추천 발주</span><strong id="recommendedOrderCost">-</strong></div>
+          <p id="recommendedOrderText" class="hint"></p>
+          <button id="orderRecommended" type="button" class="buy-button" disabled>추천 발주 한 번에</button>
+        </div>
+        <div class="assistant-block">
+          <div class="control-label"><span>자동 발주 프리셋</span><strong>한 번에 적용</strong></div>
+          <div id="autoPresetButtons" class="preset-buttons" role="group" aria-label="자동 발주 프리셋"></div>
+          <p id="autoPresetHint" class="hint"></p>
+        </div>
         <div id="ingredientList" class="ingredient-list"></div>
         <p class="hint">자동 발주를 켜면 매일 영업 시작 전에 재고와 예정 물량의 합이 발주점 이하일 때 공급업체에 미리 결제하고 주문해.</p>
         <div class="section-heading supplier-heading"><div><p class="eyebrow">거래처</p><h2>공급업체 주문</h2></div></div>
@@ -371,14 +451,14 @@ function escapeHtml(value: string): string {
   });
 }
 
-function renderMenus(): string {
-  const module = getIndustryModule(state.businessType);
-  return state.menus.map((menu) => {
-    const available = canPrepareMenu(state, menu);
+function renderMenus(store: BusinessState): string {
+  const module = getIndustryModule(store.businessType);
+  return store.menus.map((menu) => {
+    const available = canPrepareMenu(store, menu);
     const cost = getMenuCost(menu);
     const name = escapeHtml(menu.name);
-    const discounted = isMenuDiscounted(state, menu);
-    const effectivePrice = getEffectiveMenuPrice(state, menu);
+    const discounted = isMenuDiscounted(store, menu);
+    const effectivePrice = getEffectiveMenuPrice(store, menu);
     return `
       <article class="menu-item ${available ? "" : "unavailable"}">
         <div class="menu-info">
@@ -401,24 +481,24 @@ function renderMenus(): string {
   }).join("");
 }
 
-function renderIngredients(): string {
+function renderIngredients(store: BusinessState): string {
   return INGREDIENTS.map((definition) => {
-    const displayName = getModuleIngredientName(state.businessType, definition.id);
-    const displayUnit = getModuleIngredientUnit(state.businessType, definition.id);
-    const stock = state.ingredients.find((item) => item.id === definition.id)?.quantity ?? 0;
-    const capacity = getIngredientCapacity(state, definition);
+    const displayName = getModuleIngredientName(store.businessType, definition.id);
+    const displayUnit = getModuleIngredientUnit(store.businessType, definition.id);
+    const stock = store.ingredients.find((item) => item.id === definition.id)?.quantity ?? 0;
+    const capacity = getIngredientCapacity(store, definition);
     const percentage = Math.min(100, (stock / capacity) * 100);
-    const nextBatch = state.ingredientBatches
+    const nextBatch = store.ingredientBatches
       .filter((batch) => batch.ingredientId === definition.id && batch.quantity > 0)
       .sort((a, b) => a.expiresOn - b.expiresOn)[0];
     const expiryLabel = nextBatch
-      ? nextBatch.expiresOn <= state.day
+      ? nextBatch.expiresOn <= store.day
         ? "소비기한 오늘 만료"
-        : nextBatch.expiresOn === state.day + 1
+        : nextBatch.expiresOn === store.day + 1
           ? "소비기한 내일 만료"
           : `소비기한 ${nextBatch.expiresOn}일차`
       : "재고 없음";
-    const rule = state.autoOrderRules.find((item) => item.ingredientId === definition.id);
+    const rule = store.autoOrderRules.find((item) => item.ingredientId === definition.id);
     const reorderPoint = rule?.reorderPoint ?? 0;
     const orderQuantity = rule?.orderQuantity ?? 0;
     return `
@@ -439,11 +519,11 @@ function renderIngredients(): string {
   }).join("");
 }
 
-function renderSuppliers(): string {
+function renderSuppliers(store: BusinessState): string {
   return SUPPLIERS.map((supplier) => {
-    const supplierName = getModuleSupplierName(state.businessType, supplier.id);
-    const ingredientName = getModuleIngredientName(state.businessType, supplier.ingredientId);
-    const status = state.suppliers.find((item) => item.supplierId === supplier.id);
+    const supplierName = getModuleSupplierName(store.businessType, supplier.id);
+    const ingredientName = getModuleIngredientName(store.businessType, supplier.ingredientId);
+    const status = store.suppliers.find((item) => item.supplierId === supplier.id);
     const unitPrice = status?.unitPrice ?? supplier.unitPrice;
     const reliability = Math.round(status?.reliability ?? supplier.reliability);
     const multiplier = status?.priceMultiplier ?? 1;
@@ -460,13 +540,13 @@ function renderSuppliers(): string {
   }).join("");
 }
 
-function renderSupplierOrders(): string {
-  const pending = state.supplierOrders.filter((order) => order.status === "pending");
+function renderSupplierOrders(store: BusinessState): string {
+  const pending = store.supplierOrders.filter((order) => order.status === "pending");
   if (!pending.length) return '<p class="empty-state">예약된 납품이 없어.</p>';
   return pending.map((order) => {
-    const supplierName = getModuleSupplierName(state.businessType, order.supplierId);
-    const ingredientName = getModuleIngredientName(state.businessType, order.ingredientId);
-    const ingredientUnit = getModuleIngredientUnit(state.businessType, order.ingredientId);
+    const supplierName = getModuleSupplierName(store.businessType, order.supplierId);
+    const ingredientName = getModuleIngredientName(store.businessType, order.ingredientId);
+    const ingredientUnit = getModuleIngredientUnit(store.businessType, order.ingredientId);
     const delayLabel = order.delayDays > 0 ? ` (예정 ${order.baseArrivesOn}일차, ${order.delayDays}일 지연)` : "";
     return '<article class="supplier-order-row"><div><strong>' +
       supplierName + " · " + ingredientName +
@@ -873,8 +953,8 @@ function renderBranchPanel(): string {
   `;
 }
 
-function renderManager(): string {
-  if (!state.manager) {
+function renderManager(store: BusinessState): string {
+  if (!store.manager) {
     return `
       <div class="manager-empty">
         <small>아직 매니저가 없어. 고용비 ${money(MANAGER_POLICY.hiringCost)} · 하루 급여 ${money(MANAGER_POLICY.dailyWage)}</small>
@@ -882,11 +962,11 @@ function renderManager(): string {
       </div>
     `;
   }
-  const active = isAutoManageActive(state);
+  const active = isAutoManageActive(store);
   return `
     <div class="manager-card">
-      <div class="manager-top"><strong>${escapeHtml(state.manager.name)} 매니저</strong><small>하루 ${money(state.manager.dailyWage)} · ${state.manager.hiredOn}일차 고용</small></div>
-      <label class="toggle-row"><input type="checkbox" data-toggle-auto-manage ${state.autoManage ? "checked" : ""}><span><b>매장 자동 운영</b><small>${active ? `자동 운영 중: 위생이 ${MANAGER_POLICY.autoCleanThreshold} 미만이면 자동 청소하고, 할인·긴급 조정을 자동 적용해.` : "켜면 매니저가 청소와 임박 재료 할인, 긴급 메뉴 조정을 대신 처리해."}</small></span></label>
+      <div class="manager-top"><strong>${escapeHtml(store.manager.name)} 매니저</strong><small>하루 ${money(store.manager.dailyWage)} · ${store.manager.hiredOn}일차 고용</small></div>
+      <label class="toggle-row"><input type="checkbox" data-toggle-auto-manage ${store.autoManage ? "checked" : ""}><span><b>매장 자동 운영</b><small>${active ? `자동 운영 중: 위생이 ${MANAGER_POLICY.autoCleanThreshold} 미만이면 자동 청소하고, 할인·긴급 조정을 자동 적용해.` : "켜면 매니저가 청소와 임박 재료 할인, 긴급 메뉴 조정을 대신 처리해."}</small></span></label>
       <button class="menu-delete" data-dismiss-manager>매니저 해고</button>
     </div>
   `;
@@ -907,22 +987,22 @@ function renderGrades(): string {
   }).join("");
 }
 
-function renderFacilities(): string {
-  const module = getIndustryModule(state.businessType);
-  const seat = getSeatUpgrade(state);
+function renderFacilities(store: BusinessState): string {
+  const module = getIndustryModule(store.businessType);
+  const seat = getSeatUpgrade(store);
   const nextSeat = SEAT_UPGRADES.find((item) => item.level === seat.level + 1);
-  const kitchen = getKitchenEquipment(state);
+  const kitchen = getKitchenEquipment(store);
   const nextKitchen = KITCHEN_EQUIPMENT.find((item) => item.level === kitchen.level + 1);
-  const interior = getInteriorUpgrade(state);
+  const interior = getInteriorUpgrade(store);
   const nextInterior = INTERIOR_UPGRADES.find((item) => item.level === interior.level + 1);
   return `
     <article class="facility-item">
-      <div class="facility-top"><strong>${module.seatLabel} · ${seat.name}</strong><span>기본 ${seat.seats} · 하루 ${getSeatCapacity(state)}${module.customerUnit}</span></div>
+      <div class="facility-top"><strong>${module.seatLabel} · ${seat.name}</strong><span>기본 ${seat.seats} · 하루 ${getSeatCapacity(store)}${module.customerUnit}</span></div>
       <small>${module.seatLabel}가 많을수록 하루에 받을 수 있는 ${module.customerLabel}이 늘어.</small>
       <button class="buy-button" data-upgrade-facility="seat" ${nextSeat ? "" : "disabled"}>${nextSeat ? `${nextSeat.name} · ${money(nextSeat.upgradeCost)}` : "최고 단계"}</button>
     </article>
     <article class="facility-item">
-      <div class="facility-top"><strong>${module.kitchenLabel} · ${kitchen.name}</strong><span>하루 ${getKitchenCapacity(state)}분</span></div>
+      <div class="facility-top"><strong>${module.kitchenLabel} · ${kitchen.name}</strong><span>하루 ${getKitchenCapacity(store)}분</span></div>
       <small>${module.prepLabel} 처리 한도를 늘려. 전담 직원을 더 두면 시간이 더 늘어.</small>
       <button class="buy-button" data-upgrade-facility="kitchen" ${nextKitchen ? "" : "disabled"}>${nextKitchen ? `${nextKitchen.name} · ${money(nextKitchen.upgradeCost)}` : "최고 단계"}</button>
     </article>
@@ -934,9 +1014,9 @@ function renderFacilities(): string {
   `;
 }
 
-function renderDistricts(): string {
+function renderDistricts(store: BusinessState): string {
   return DISTRICTS.map((district) => {
-    const current = district.id === state.districtId;
+    const current = district.id === store.districtId;
     const name = escapeHtml(district.name);
     return `
       <article class="district-card ${current ? "current" : ""}">
@@ -951,9 +1031,9 @@ function renderDistricts(): string {
   }).join("");
 }
 
-function renderStaff(): string {
-  return state.employees.map((employee) => {
-    const roleName = getStaffRoleName(state.businessType, employee.role);
+function renderStaff(store: BusinessState): string {
+  return store.employees.map((employee) => {
+    const roleName = getStaffRoleName(store.businessType, employee.role);
     const name = escapeHtml(employee.name);
     return `
       <article class="staff-item">
@@ -1045,8 +1125,70 @@ function renderRiskPanel(health: FinancialHealth, tips: RecoveryTip[]): string {
   `;
 }
 
-function renderTodoPanel(goals: GoalProgress[]): void {
-  const items = getDailyChecklist(state);
+function renderStoreTabs(): void {
+  const container = $<HTMLDivElement>("#storeTabs");
+  const branch = state.secondBranch;
+  if (!branch && activeStore === "branch") activeStore = "main";
+  const current: StoreTab = activeStore === "branch" && branch ? "branch" : "main";
+  container.innerHTML = `
+    <button type="button" role="tab" class="store-tab ${current === "main" ? "active" : ""}" data-store-tab="main" aria-selected="${current === "main"}">
+      <span class="store-tab-label">본점</span>
+      <small>${escapeHtml(state.businessName)} · ${escapeHtml(getDistrict(state).name)}</small>
+    </button>
+    <button type="button" role="tab" class="store-tab ${current === "branch" ? "active" : ""}" data-store-tab="branch" aria-selected="${current === "branch"}" ${branch ? "" : "disabled"}>
+      <span class="store-tab-label">2호점</span>
+      <small>${branch ? `${escapeHtml(branch.businessName)} · ${escapeHtml(getDistrict(branch).name)}` : "아직 문을 열지 않았어요"}</small>
+    </button>
+  `;
+}
+
+function renderQuickControls(store: BusinessState): void {
+  const snapshot = store.yesterdaySettings;
+  const yesterdayHint = $<HTMLElement>("#yesterdaySettingsHint");
+  const repeatButton = $<HTMLButtonElement>("#repeatYesterday");
+  if (snapshot) {
+    const enabledRules = snapshot.autoOrderRules.filter((rule) => rule.enabled).length;
+    const expiryLabel = snapshot.discountExpiring || snapshot.emergencyMenuAdjust ? "사용" : "사용 안 함";
+    yesterdayHint.textContent = `${snapshot.day}일차 설정 · 메뉴 ${Object.keys(snapshot.menuPrices).length}개 가격 · 임박 대응 ${expiryLabel} · 자동 발주 ${enabledRules}개`;
+  } else {
+    yesterdayHint.textContent = "하루 영업을 마치면 그날 설정이 저장돼요.";
+  }
+  repeatButton.disabled = !snapshot || state.closedOn !== null;
+
+  const recommendations = getRecommendedOrders(store);
+  const estimatedTotal = Math.round(recommendations.reduce((sum, item) => sum + item.estimatedCost, 0) * 100) / 100;
+  const costLabel = $<HTMLElement>("#recommendedOrderCost");
+  const orderText = $<HTMLElement>("#recommendedOrderText");
+  const orderButton = $<HTMLButtonElement>("#orderRecommended");
+  if (recommendations.length) {
+    const summary = recommendations
+      .map((item) => `${getModuleIngredientName(store.businessType, item.ingredientId)} ${item.quantity}${getModuleIngredientUnit(store.businessType, item.ingredientId)}`)
+      .join(" · ");
+    costLabel.textContent = `예상 ${money(estimatedTotal)}`;
+    orderText.textContent = `${summary}${state.cash < estimatedTotal ? " · 보유 현금에 맞춰 일부만 주문돼요." : ""}`;
+    orderButton.disabled = state.cash <= 0 || state.closedOn !== null;
+  } else {
+    costLabel.textContent = "발주 불필요";
+    orderText.textContent = "예상 손님과 재고를 계산했을 때 지금 발주할 재료가 없어요.";
+    orderButton.disabled = true;
+  }
+
+  const activePreset = getActiveAutoOrderPreset(store);
+  $<HTMLDivElement>("#autoPresetButtons").innerHTML = AUTO_ORDER_PRESETS.map(
+    (preset) => `
+      <button type="button" class="preset-button ${activePreset === preset.id ? "active" : ""}" data-auto-preset="${preset.id}" aria-pressed="${activePreset === preset.id}" title="${escapeHtml(preset.description)}">
+        <strong>${escapeHtml(preset.name)}</strong>
+        <small>${Math.round(preset.reorderShare * 100)}% / ${Math.round(preset.orderShare * 100)}%</small>
+      </button>
+    `,
+  ).join("");
+  const presetHint = $<HTMLElement>("#autoPresetHint");
+  const activeDescription = AUTO_ORDER_PRESETS.find((preset) => preset.id === activePreset)?.description;
+  presetHint.textContent = activeDescription ?? "프리셋을 고르면 모든 재료의 자동 발주 기준과 수량을 한 번에 맞춰요.";
+}
+
+function renderTodoPanel(goals: GoalProgress[], store: BusinessState): void {
+  const items = getDailyChecklist(store);
   const doneCount = items.filter((item) => item.done).length;
   $<HTMLSpanElement>("#todoBadge").textContent = `${doneCount} / ${items.length} 준비`;
   const guide = $<HTMLDivElement>("#firstGoalGuide");
@@ -1140,6 +1282,7 @@ function resetGame(): void {
   if (storage) clearSave(storage);
   gameStarted = false;
   selectedBusinessType = "restaurant";
+  activeStore = "main";
   expandedPanels.clear();
   state = createInitialState();
   $("#startupScreen").classList.remove("hidden");
@@ -1152,6 +1295,8 @@ function resetGame(): void {
 
 function render(options: { save?: boolean } = {}): void {
   const module = getIndustryModule(state.businessType);
+  if (activeStore === "branch" && !state.secondBranch) activeStore = "main";
+  const view = getViewedState();
   $("#sceneTitle").textContent = state.businessName;
   $("#businessTypeCaption").textContent = `${getBusinessType(state.businessType).name} · ${module.operationName}`;
   $("#introTitle").textContent = module.introTitle;
@@ -1203,64 +1348,66 @@ function render(options: { save?: boolean } = {}): void {
   syncExpansionPanels();
   $("#dayValue").textContent = `제 ${state.day}일`;
   $("#sceneDay").textContent = String(state.day);
-  const staffSummary = getStaffSummary(state);
-  $("#staffValue").textContent = `${state.employees.length}명 · 인건비 ${money(staffSummary.totalDailyWage)}`;
-  $("#staffList").innerHTML = renderStaff();
-  const serviceRole = getStaffRoleName(state.businessType, "service");
-  const kitchenRole = getStaffRoleName(state.businessType, "kitchen");
+  renderStoreTabs();
+  renderQuickControls(view);
+  const staffSummary = getStaffSummary(view);
+  $("#staffValue").textContent = `${view.employees.length}명 · 인건비 ${money(staffSummary.totalDailyWage)}`;
+  $("#staffList").innerHTML = renderStaff(view);
+  const serviceRole = getStaffRoleName(view.businessType, "service");
+  const kitchenRole = getStaffRoleName(view.businessType, "kitchen");
   $("#staffSummary").textContent = `총 ${staffSummary.headcount}명 · 하루 인건비 ${money(staffSummary.totalDailyWage)} · 평균 숙련도 ${staffSummary.averageSkill.toFixed(1)} · 평균 만족도 ${staffSummary.averageSatisfaction.toFixed(1)} (${serviceRole} ${staffSummary.serviceCount}명 · ${kitchenRole} ${staffSummary.kitchenCount}명)`;
   $("#staffHint").textContent = `${serviceRole} 직원은 ${module.customerLabel} 응대와 현장 운영을, ${kitchenRole} 직원은 ${module.prepLabel} 처리량을 늘려. 숙련도는 교육으로, 만족도는 급여로 관리해. 새 직원은 숙련도 ${STAFF_POLICY.newHireSkill}에서 시작해. 실업률이 낮을수록 실제 인건비가 조금 더 들어.`;
   $<HTMLButtonElement>("#hireService").textContent = `${serviceRole} 직원 채용 · ${money(getStaffRole("service").hiringCost)}`;
   $<HTMLButtonElement>("#hireKitchen").textContent = `${kitchenRole} 직원 채용 · ${money(getStaffRole("kitchen").hiringCost)}`;
-  const staffFull = state.employees.length >= STAFF_POLICY.maxStaff;
+  const staffFull = view.employees.length >= STAFF_POLICY.maxStaff;
   $<HTMLButtonElement>("#hireService").disabled = staffFull;
   $<HTMLButtonElement>("#hireKitchen").disabled = staffFull;
-  const autoActive = isAutoManageActive(state);
-  $<HTMLInputElement>("#discountExpiring").checked = state.discountExpiring || autoActive;
+  const autoActive = isAutoManageActive(view);
+  $<HTMLInputElement>("#discountExpiring").checked = view.discountExpiring || autoActive;
   $<HTMLInputElement>("#discountExpiring").disabled = autoActive;
-  $<HTMLInputElement>("#emergencyMenuAdjust").checked = state.emergencyMenuAdjust || autoActive;
+  $<HTMLInputElement>("#emergencyMenuAdjust").checked = view.emergencyMenuAdjust || autoActive;
   $<HTMLInputElement>("#emergencyMenuAdjust").disabled = autoActive;
-  $("#managerValue").textContent = state.manager
-    ? `${state.manager.name} · ${autoActive ? "자동 운영 중" : "자동 운영 꺼짐"}`
+  $("#managerValue").textContent = view.manager
+    ? `${view.manager.name} · ${autoActive ? "자동 운영 중" : "자동 운영 꺼짐"}`
     : "미고용";
-  $("#managerPanel").innerHTML = renderManager();
-  $("#competitorValue").textContent = `${money(state.competitorPrice)} / ${module.competitorUnit}`;
-  $("#economyValue").textContent = `${Math.round(state.economyIndex * 100)}%`;
-  $("#demandValue").textContent = `약 ${estimateCustomerDemand(state)}${module.customerUnit}`;
-  $("#hygieneValue").textContent = `${state.hygiene.toFixed(1)} / 100`;
-  $("#serviceValue").textContent = `${getServiceScore(state)} / 100`;
-  $("#waitValue").textContent = `약 ${estimateWaitMinutes(state)}분`;
-  $("#hygieneControlValue").textContent = `${state.hygiene.toFixed(1)} / 100`;
-  $<HTMLButtonElement>("#cleanStore").disabled = state.hygiene >= 100;
-  const district = getDistrict(state);
+  $("#managerPanel").innerHTML = renderManager(view);
+  $("#competitorValue").textContent = `${money(view.competitorPrice)} / ${module.competitorUnit}`;
+  $("#economyValue").textContent = `${Math.round(view.economyIndex * 100)}%`;
+  $("#demandValue").textContent = `약 ${estimateCustomerDemand(view)}${module.customerUnit}`;
+  $("#hygieneValue").textContent = `${view.hygiene.toFixed(1)} / 100`;
+  $("#serviceValue").textContent = `${getServiceScore(view)} / 100`;
+  $("#waitValue").textContent = `약 ${estimateWaitMinutes(view)}분`;
+  $("#hygieneControlValue").textContent = `${view.hygiene.toFixed(1)} / 100`;
+  $<HTMLButtonElement>("#cleanStore").disabled = view.hygiene >= 100;
+  const district = getDistrict(view);
   $("#districtName").textContent = district.name;
   $("#districtDescription").textContent = district.description;
   $("#districtTraffic").textContent = `${district.footTraffic.toFixed(2)}×`;
   $("#districtSpending").textContent = `${district.spendingPower.toFixed(2)}×`;
   $("#districtCompetition").textContent = `${district.competition.toFixed(2)}×`;
   $("#districtRent").textContent = `${money(district.dailyRent)} / 일`;
-  $("#districtList").innerHTML = renderDistricts();
-  $("#menuCount").textContent = `${state.menus.length}개 ${module.productUnitLabel}`;
+  $("#districtList").innerHTML = renderDistricts(view);
+  $("#menuCount").textContent = `${view.menus.length}개 ${module.productUnitLabel}`;
   for (const label of document.querySelectorAll<HTMLLabelElement>(".recipe-pick")) {
     const input = label.querySelector<HTMLInputElement>("[data-recipe-ingredient]");
     const ingredientId = input?.dataset.recipeIngredient as IngredientId | undefined;
     if (!input || !ingredientId) continue;
-    const ingredientName = getModuleIngredientName(state.businessType, ingredientId);
+    const ingredientName = getModuleIngredientName(view.businessType, ingredientId);
     const text = label.querySelector("span");
     if (text) text.textContent = ingredientName;
     input.setAttribute("aria-label", `${ingredientName} 수량`);
   }
-  $("#menuList").innerHTML = renderMenus();
-  $("#ingredientList").innerHTML = renderIngredients();
-  $("#supplierList").innerHTML = renderSuppliers();
-  $("#supplierOrderList").innerHTML = renderSupplierOrders();
+  $("#menuList").innerHTML = renderMenus(view);
+  $("#ingredientList").innerHTML = renderIngredients(view);
+  $("#supplierList").innerHTML = renderSuppliers(view);
+  $("#supplierOrderList").innerHTML = renderSupplierOrders(view);
   $("#reportList").innerHTML = state.history.length
     ? state.history.slice(0, 7).map(renderReport).join("")
     : '<p class="empty-state">아직 영업 기록이 없어. 메뉴와 재료를 확인한 뒤 영업해 봐.</p>';
   const health = getFinancialHealth(state);
   const recoveryTips = getRecoveryAdvice(state);
   const goalProgress = getGoalProgress(state);
-  renderTodoPanel(goalProgress);
+  renderTodoPanel(goalProgress, view);
   const completedGoalCount = goalProgress.filter((goal) => goal.completed).length;
   const statusPill = $<HTMLSpanElement>("#businessStatus");
   statusPill.textContent = health.label;
@@ -1277,12 +1424,12 @@ function render(options: { save?: boolean } = {}): void {
   const closed = state.closedOn !== null;
   $("#closureScreen").classList.toggle("hidden", !closed);
   if (closed) renderClosure(health, recoveryTips);
-  const seat = getSeatUpgrade(state);
-  const kitchen = getKitchenEquipment(state);
-  const interior = getInteriorUpgrade(state);
+  const seat = getSeatUpgrade(view);
+  const kitchen = getKitchenEquipment(view);
+  const interior = getInteriorUpgrade(view);
   $("#facilityValue").textContent = `${module.seatLabel} ${seat.level} · ${module.kitchenLabel} ${kitchen.level} · ${module.interiorLabel} ${interior.level}`;
   $("#facilityHint").textContent = `${module.seatLabel}: 하루 ${module.customerLabel} 한도, ${module.kitchenLabel}: ${module.prepLabel} 처리 시간, ${module.interiorLabel}: 수요와 리뷰 평점을 높여.`;
-  $("#facilityList").innerHTML = renderFacilities();
+  $("#facilityList").innerHTML = renderFacilities(view);
   if (gameStarted && options.save !== false) persistState();
 }
 
@@ -1395,12 +1542,16 @@ function createStoreScene(mount: HTMLElement): () => void {
   };
 }
 
+let actionMessageTimer: number | undefined;
+
 function showMessage(message: string): void {
   const button = $("#openBusiness");
-  const previous = button.textContent;
+  if (actionMessageTimer !== undefined) window.clearTimeout(actionMessageTimer);
+  else button.dataset.baseLabel = button.textContent ?? "하루 영업 시작";
   button.textContent = message;
-  window.setTimeout(() => {
-    button.textContent = previous;
+  actionMessageTimer = window.setTimeout(() => {
+    button.textContent = button.dataset.baseLabel ?? "하루 영업 시작";
+    actionMessageTimer = undefined;
   }, 1_400);
 }
 
@@ -1444,8 +1595,7 @@ $("#menuList").addEventListener("click", (event) => {
   if (removeButton) {
     const menuId = removeButton.dataset.removeMenu;
     if (!menuId) return;
-    const result = removeMenu(state, menuId);
-    state = result.state;
+    const result = mutateActiveStore((store) => removeMenu(store, menuId));
     showMenuNotice(
       result.removed ? "메뉴를 삭제했습니다." : result.reason ?? "메뉴를 삭제할 수 없어.",
       !result.removed,
@@ -1458,25 +1608,26 @@ $("#menuList").addEventListener("click", (event) => {
   const menuId = button.dataset.menuPrice;
   const delta = Number(button.dataset.delta);
   if (!menuId || !Number.isFinite(delta)) return;
-  const menu = state.menus.find((item) => item.id === menuId);
+  const menu = getViewedState().menus.find((item) => item.id === menuId);
   if (!menu) return;
-  state = setMenuPrice(state, menuId, menu.price + delta);
+  updateActiveStore((store) => setMenuPrice(store, menuId, menu.price + delta));
   render();
 });
 
 $("#developMenu").addEventListener("click", () => {
   const nameInput = $<HTMLInputElement>("#newMenuName");
   const priceInput = $<HTMLInputElement>("#newMenuPrice");
-  const result = developMenu(state, {
-    name: nameInput.value,
-    price: Number(priceInput.value) / 1_000,
-    recipe: readRecipeDraft(),
-  });
+  const result = mutateActiveStore((store) =>
+    developMenu(store, {
+      name: nameInput.value,
+      price: Number(priceInput.value) / 1_000,
+      recipe: readRecipeDraft(),
+    }),
+  );
   if (!result.menu) {
     showMenuNotice(result.reason ?? "메뉴를 개발할 수 없어.", true);
     return;
   }
-  state = result.state;
   nameInput.value = "";
   document.querySelectorAll<HTMLInputElement>("[data-recipe-ingredient]").forEach((input) => {
     input.value = "0";
@@ -1495,8 +1646,7 @@ $("#ingredientList").addEventListener("click", (event) => {
   if (!button) return;
   const ingredientId = button.dataset.buyIngredient as IngredientId | undefined;
   if (!ingredientId) return;
-  const result = buyIngredient(state, ingredientId);
-  state = result.state;
+  const result = mutateActiveStore((store) => buyIngredient(store, ingredientId));
   showMessage(result.purchased ? `${result.purchased}${getModuleIngredientUnit(state.businessType, ingredientId)} 구매 완료` : "구매할 수 없어.");
   render();
 });
@@ -1508,8 +1658,7 @@ $("#ingredientList").addEventListener("click", (event) => {
   if (!button) return;
   const ingredientId = button.dataset.orderIngredient as IngredientId | undefined;
   if (!ingredientId) return;
-  const result = placeSupplierOrder(state, ingredientId, 20);
-  state = result.state;
+  const result = mutateActiveStore((store) => placeSupplierOrder(store, ingredientId, 20));
   if (result.order) {
     const supplier = SUPPLIERS.find((item) => item.id === result.order!.supplierId);
     const delayText = result.order.delayDays > 0 ? ` (${result.order.delayDays}일 지연 예상)` : "";
@@ -1522,14 +1671,14 @@ $("#ingredientList").addEventListener("click", (event) => {
 $("#discountExpiring").addEventListener("change", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
-  state = setExpiryResponse(state, { discountExpiring: target.checked });
+  updateActiveStore((store) => setExpiryResponse(store, { discountExpiring: target.checked }));
   render();
 });
 
 $("#emergencyMenuAdjust").addEventListener("change", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
-  state = setExpiryResponse(state, { emergencyMenuAdjust: target.checked });
+  updateActiveStore((store) => setExpiryResponse(store, { emergencyMenuAdjust: target.checked }));
   render();
 });
 
@@ -1538,7 +1687,7 @@ $("#ingredientList").addEventListener("change", (event) => {
   if (!(target instanceof HTMLInputElement)) return;
   const ingredientId = target.dataset.autoToggle as IngredientId | undefined;
   if (!ingredientId) return;
-  state = setAutoOrderRule(state, ingredientId, { enabled: target.checked });
+  updateActiveStore((store) => setAutoOrderRule(store, ingredientId, { enabled: target.checked }));
   render();
 });
 
@@ -1550,9 +1699,9 @@ $("#ingredientList").addEventListener("click", (event) => {
   const ingredientId = button.dataset.autoPoint as IngredientId | undefined;
   const delta = Number(button.dataset.autoDelta);
   if (!ingredientId || !Number.isFinite(delta)) return;
-  const rule = state.autoOrderRules.find((item) => item.ingredientId === ingredientId);
+  const rule = getViewedState().autoOrderRules.find((item) => item.ingredientId === ingredientId);
   if (!rule) return;
-  state = setAutoOrderRule(state, ingredientId, { reorderPoint: rule.reorderPoint + delta });
+  updateActiveStore((store) => setAutoOrderRule(store, ingredientId, { reorderPoint: rule.reorderPoint + delta }));
   render();
 });
 
@@ -1562,13 +1711,13 @@ $("#facilityList").addEventListener("click", (event) => {
   const button = target.closest<HTMLButtonElement>("[data-upgrade-facility]");
   if (!button) return;
   const facility = button.dataset.upgradeFacility;
-  const result =
+  const result = mutateActiveStore((store) =>
     facility === "seat"
-      ? upgradeSeats(state)
+      ? upgradeSeats(store)
       : facility === "interior"
-        ? upgradeInterior(state)
-        : upgradeKitchen(state);
-  state = result.state;
+        ? upgradeInterior(store)
+        : upgradeKitchen(store),
+  );
   if (!result.upgraded) showMessage(result.reason ?? "시설을 개선할 수 없어.");
   render();
 });
@@ -1580,8 +1729,7 @@ $("#districtList").addEventListener("click", (event) => {
   if (!button) return;
   const districtId = button.dataset.moveDistrict as DistrictId | undefined;
   if (!districtId) return;
-  const result = moveDistrict(state, districtId);
-  state = result.state;
+  const result = mutateActiveStore((store) => moveDistrict(store, districtId));
   if (!result.moved) showMessage(result.reason ?? "상권을 옮길 수 없어.");
   render();
 });
@@ -1730,15 +1878,13 @@ $("#managerPanel").addEventListener("click", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
   if (target.closest("[data-hire-manager]")) {
-    const result = hireManager(state);
-    state = result.state;
+    const result = mutateActiveStore((store) => hireManager(store));
     if (!result.hired) showMessage(result.reason ?? "매니저를 고용할 수 없어.");
     render();
     return;
   }
   if (target.closest("[data-dismiss-manager]")) {
-    const result = dismissManager(state);
-    state = result.state;
+    const result = mutateActiveStore((store) => dismissManager(store));
     if (!result.dismissed) showMessage(result.reason ?? "매니저를 해고할 수 없어.");
     render();
   }
@@ -1747,15 +1893,13 @@ $("#managerPanel").addEventListener("click", (event) => {
 $("#managerPanel").addEventListener("change", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLInputElement) || !target.matches("[data-toggle-auto-manage]")) return;
-  const result = setAutoManage(state, target.checked);
-  state = result.state;
+  const result = mutateActiveStore((store) => setAutoManage(store, target.checked));
   if (!result.updated) showMessage(result.reason ?? "자동 운영을 바꿀 수 없어.");
   render();
 });
 
 $("#cleanStore").addEventListener("click", () => {
-  const result = cleanStore(state);
-  state = result.state;
+  const result = mutateActiveStore((store) => cleanStore(store));
   if (!result.cleaned) showMessage(result.reason ?? "청소할 수 없어.");
   render();
 });
@@ -1767,9 +1911,9 @@ $("#staffList").addEventListener("click", (event) => {
   if (wageButton) {
     const employeeId = wageButton.dataset.staffWage;
     const delta = Number(wageButton.dataset.delta);
-    const employee = state.employees.find((item) => item.id === employeeId);
+    const employee = getViewedState().employees.find((item) => item.id === employeeId);
     if (!employeeId || !Number.isFinite(delta) || !employee) return;
-    state = setEmployeeWage(state, employeeId, employee.dailyWage + delta);
+    updateActiveStore((store) => setEmployeeWage(store, employeeId, employee.dailyWage + delta));
     render();
     return;
   }
@@ -1777,8 +1921,7 @@ $("#staffList").addEventListener("click", (event) => {
   if (trainButton) {
     const employeeId = trainButton.dataset.trainStaff;
     if (!employeeId) return;
-    const result = trainEmployee(state, employeeId);
-    state = result.state;
+    const result = mutateActiveStore((store) => trainEmployee(store, employeeId));
     if (!result.trained) showMessage(result.reason ?? "교육할 수 없어.");
     render();
     return;
@@ -1787,26 +1930,65 @@ $("#staffList").addEventListener("click", (event) => {
   if (dismissButton) {
     const employeeId = dismissButton.dataset.dismissStaff;
     if (!employeeId) return;
-    const result = dismissEmployee(state, employeeId);
-    state = result.state;
+    const result = mutateActiveStore((store) => dismissEmployee(store, employeeId));
     if (!result.dismissed) showMessage(result.reason ?? "해고할 수 없어.");
     render();
   }
 });
 
 $("#hireService").addEventListener("click", () => {
-  const result = hireEmployee(state, "service");
-  state = result.state;
+  const result = mutateActiveStore((store) => hireEmployee(store, "service"));
   if (!result.employee) showMessage(result.reason ?? "채용할 수 없어.");
   render();
 });
 
 $("#hireKitchen").addEventListener("click", () => {
-  const result = hireEmployee(state, "kitchen");
-  state = result.state;
+  const result = mutateActiveStore((store) => hireEmployee(store, "kitchen"));
   if (!result.employee) showMessage(result.reason ?? "채용할 수 없어.");
   render();
 });
+
+$("#storeTabs").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-store-tab]");
+  if (!button || button.disabled) return;
+  const tab: StoreTab = button.dataset.storeTab === "branch" ? "branch" : "main";
+  if (tab === "branch" && !state.secondBranch) return;
+  activeStore = tab;
+  render();
+});
+
+$("#repeatYesterday").addEventListener("click", () => {
+  const result = mutateActiveStore((store) => restoreYesterdaySettings(store));
+  if (!result.restored) showMessage(result.reason ?? "어제 설정을 불러올 수 없어요.");
+  else showMessage(result.changed ? "어제 설정을 그대로 적용했어요." : "이미 어제 설정과 같아요.");
+  render();
+});
+
+$("#orderRecommended").addEventListener("click", () => {
+  const result = mutateActiveStore((store) => placeRecommendedOrders(store));
+  if (result.orders.length) {
+    const skippedText = result.skipped.length ? " · 일부는 현금 부족으로 제외" : "";
+    showMessage(`추천 발주 완료 · ${result.orders.length}종 ${money(result.totalCost)}${skippedText}`);
+  } else {
+    showMessage(result.reason ?? "추천 발주를 넣지 못했어요.");
+  }
+  render();
+});
+
+$("#autoPresetButtons").addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>("[data-auto-preset]");
+  const presetId = button?.dataset.autoPreset as AutoOrderPresetId | undefined;
+  if (!presetId) return;
+  const preset = AUTO_ORDER_PRESETS.find((item) => item.id === presetId);
+  const result = mutateActiveStore((store) => applyAutoOrderPreset(store, presetId));
+  showMessage(result.applied ? `${preset?.name ?? "자동 발주"} 프리셋을 적용했어요.` : result.reason ?? "프리셋을 적용할 수 없어요.");
+  render();
+});
+
 $("#openBusiness").addEventListener("click", runBusinessDayFromUi);
 
 $("#todoChecklist").addEventListener("click", (event) => {
@@ -1889,6 +2071,7 @@ $("#startBusiness").addEventListener("click", () => {
   }
   state = result.state;
   gameStarted = true;
+  activeStore = "main";
   $("#startupScreen").classList.add("hidden");
   render();
 });

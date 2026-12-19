@@ -8,7 +8,7 @@ import {
 } from "./simulation";
 
 export const SAVE_STORAGE_KEY = "everworld-business-save";
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export interface SaveEnvelope {
   version: number;
@@ -54,8 +54,19 @@ function addCashRiskFields(state: unknown): unknown {
   return next;
 }
 
+function addYesterdaySettings(state: unknown): unknown {
+  if (!isRecord(state)) return state;
+  const next: Record<string, unknown> = {
+    ...state,
+    yesterdaySettings: state.yesterdaySettings ?? null,
+  };
+  if (isRecord(state.secondBranch)) next.secondBranch = addYesterdaySettings(state.secondBranch);
+  return next;
+}
+
 const SAVE_MIGRATIONS: Readonly<Record<number, SaveMigration>> = {
   1: (data) => ({ ...data, version: 2, state: addCashRiskFields(data.state) }),
+  2: (data) => ({ ...data, version: 3, state: addYesterdaySettings(data.state) }),
 };
 
 const businessTypeIds = new Set<string>(BUSINESS_TYPES.map((item) => item.id));
@@ -182,6 +193,19 @@ function isManager(value: unknown): boolean {
     isString(value.name) &&
     isFiniteNumber(value.dailyWage) &&
     isFiniteNumber(value.hiredOn)
+  );
+}
+
+function isStoreSettingsSnapshot(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.day) &&
+    typeof value.discountExpiring === "boolean" &&
+    typeof value.emergencyMenuAdjust === "boolean" &&
+    isRecord(value.menuPrices) &&
+    Object.values(value.menuPrices).every(isFiniteNumber) &&
+    Array.isArray(value.autoOrderRules) &&
+    value.autoOrderRules.every(isAutoOrderRule)
   );
 }
 
@@ -444,6 +468,7 @@ function isBusinessState(value: unknown, depth = 0): value is BusinessState {
     value.menus.every(isMenuItem) &&
     Array.isArray(value.history) &&
     value.history.every(isDailyReport) &&
+    (value.yesterdaySettings === null || isStoreSettingsSnapshot(value.yesterdaySettings)) &&
     (secondBranch === null || isBusinessState(secondBranch, depth + 1))
   );
 }

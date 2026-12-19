@@ -157,13 +157,38 @@ describe("save data", () => {
       }),
     );
 
-    expect(SAVE_VERSION).toBe(2);
+    expect(SAVE_VERSION).toBe(3);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(parsed.state.cashShortageDays).toBe(0);
       expect(parsed.state.closedOn).toBeNull();
+      expect(parsed.state.yesterdaySettings).toBeNull();
       expect(parsed.state.secondBranch?.cashShortageDays).toBe(0);
       expect(parsed.state.secondBranch?.closedOn).toBeNull();
+      expect(parsed.state.secondBranch?.yesterdaySettings).toBeNull();
+    }
+  });
+
+  it("migrates version 2 saves with empty yesterday settings", () => {
+    const state = createInitialState("restaurant");
+    const legacyState: Record<string, unknown> = { ...state };
+    delete legacyState.yesterdaySettings;
+    const legacyBranch: Record<string, unknown> = { ...createInitialState("restaurant") };
+    delete legacyBranch.yesterdaySettings;
+    legacyState.secondBranch = legacyBranch;
+
+    const parsed = parseSave(
+      JSON.stringify({
+        version: 2,
+        savedAt: "2026-12-19T01:00:00.000Z",
+        state: legacyState,
+      }),
+    );
+
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.state.yesterdaySettings).toBeNull();
+      expect(parsed.state.secondBranch?.yesterdaySettings).toBeNull();
     }
   });
 

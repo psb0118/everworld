@@ -1802,6 +1802,191 @@ input[type="checkbox"] {
   margin-bottom: 11px;
 }
 
+/* ---------- 반복 클릭 줄이기: 매장 전환·빠른 설정·발주 도우미 ---------- */
+.store-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 16px;
+}
+
+.store-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 12px;
+  font-family: var(--font-body);
+  text-align: left;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 2px solid var(--ink);
+  border-radius: 13px;
+  box-shadow: 0 3px 0 rgba(31, 35, 64, 0.18);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.store-tab:hover:not(:disabled):not(.active) {
+  background: var(--yellow-soft);
+  transform: translateY(-1px);
+}
+
+.store-tab.active {
+  background: var(--yellow);
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.store-tab:disabled {
+  color: var(--muted);
+  background: #f1f3f9;
+  border-color: var(--line-soft);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.store-tab-label {
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.store-tab small {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.store-tab:disabled small {
+  color: var(--muted);
+}
+
+.quick-settings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 9px 11px;
+  background: var(--coral-soft);
+  border: 1.5px solid #f4b69f;
+  border-radius: 13px;
+}
+
+.quick-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 150px;
+}
+
+.quick-copy strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.quick-copy small {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.quick-settings .buy-button {
+  white-space: nowrap;
+}
+
+.quick-settings .buy-button:disabled,
+.assistant-block .buy-button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.assistant-block {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 11px;
+  padding: 10px 11px;
+  background: var(--surface-2);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 13px;
+}
+
+.assistant-block .control-label {
+  margin-bottom: 0;
+}
+
+.assistant-block .hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.assistant-block .buy-button {
+  justify-self: start;
+}
+
+#orderAssistant {
+  background: var(--mint-soft);
+  border-color: #b6e8dc;
+}
+
+#orderAssistant .control-label strong {
+  color: var(--green);
+}
+
+.preset-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.preset-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 4px;
+  font-family: var(--font-body);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+
+.preset-button strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.preset-button small {
+  font-family: var(--font-num);
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.preset-button:hover {
+  border-color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.preset-button.active {
+  background: var(--yellow);
+  border-color: var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.preset-button.active small {
+  color: var(--ink-2);
+}
+
 .menu-list,
 .ingredient-list {
   display: grid;
@@ -2871,6 +3056,10 @@ input[type="checkbox"] {
 }
 
 @media (max-width: 560px) {
+  .quick-settings .buy-button {
+    width: 100%;
+  }
+
   .todo-item {
     flex-wrap: wrap;
   }

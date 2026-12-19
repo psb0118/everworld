@@ -1,18 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUTO_ORDER_PRESETS,
   BANKRUPTCY_POLICY,
   BUSINESS_TYPES,
   INGREDIENTS,
+  applyAutoOrderPreset,
   buyIngredient,
   createInitialState,
+  getActiveAutoOrderPreset,
   getDailyChecklist,
   getEstimatedDailyFixedCost,
   getExpansionAccess,
   getFinancialHealth,
   getGoalProgress,
+  getRecommendedOrders,
   getRecoveryAdvice,
+  openSecondBranch,
+  placeRecommendedOrders,
+  restoreYesterdaySettings,
   runBusinessDay,
   setAutoOrderRule,
+  setExpiryResponse,
   setMenuPrice,
   type BusinessState,
 } from "../src/simulation";
@@ -296,5 +304,119 @@ describe("first-play guidance", () => {
     expect(opened.franchise.unlocked).toBe(true);
     expect(opened.acquisition.unlocked).toBe(true);
     expect(opened.region.unlocked).toBe(true);
+  });
+});
+
+describe("repeat click reduction", () => {
+  it("recommends supplier orders for expected usage and places them all at once", () => {
+    const base = createInitialState("restaurant");
+    const empty: BusinessState = {
+      ...base,
+      ingredients: base.ingredients.map((item) => ({ ...item, quantity: 0 })),
+      ingredientBatches: [],
+    };
+    const recommended = getRecommendedOrders(empty);
+    expect(recommended.length).toBeGreaterThanOrEqual(2);
+    expect(recommended.some((item) => item.ingredientId === "pork")).toBe(true);
+    expect(recommended.every((item) => item.quantity > 0 && item.estimatedCost > 0)).toBe(true);
+
+    const placed = placeRecommendedOrders(empty);
+    expect(placed.skipped).toEqual([]);
+    expect(placed.orders).toHaveLength(recommended.length);
+    expect(placed.totalCost).toBeGreaterThan(0);
+    expect(placed.state.cash).toBe(empty.cash - placed.totalCost);
+    expect(placed.state.supplierOrders.filter((order) => order.status === "pending")).toHaveLength(
+      recommended.length,
+    );
+
+    expect(getRecommendedOrders(placed.state)).toHaveLength(0);
+    const again = placeRecommendedOrders(placed.state);
+    expect(again.orders).toHaveLength(0);
+    expect(again.state).toBe(placed.state);
+
+    const broke = placeRecommendedOrders({ ...empty, cash: 0 });
+    expect(broke.orders).toHaveLength(0);
+    expect(broke.state.cash).toBe(0);
+    expect(broke.reason).toContain("현금");
+  });
+
+  it("captures yesterday's settings after a day and restores them in one call", () => {
+    let state = createInitialState("restaurant");
+    const menu = state.menus[0];
+    if (!menu) throw new Error("기본 메뉴가 없습니다.");
+    state = setMenuPrice(state, menu.id, 16);
+    state = setExpiryResponse(state, { discountExpiring: true });
+    state = setAutoOrderRule(state, "pork", { enabled: true, reorderPoint: 40, orderQuantity: 30 });
+    expect(state.yesterdaySettings).toBeNull();
+    expect(restoreYesterdaySettings(state).restored).toBe(false);
+
+    state = runBusinessDay(state);
+    expect(state.yesterdaySettings?.day).toBe(1);
+    expect(state.yesterdaySettings?.menuPrices[menu.id]).toBe(16);
+
+    state = setMenuPrice(state, menu.id, 14);
+    state = setExpiryResponse(state, { discountExpiring: false, emergencyMenuAdjust: true });
+    state = setAutoOrderRule(state, "pork", { enabled: false, reorderPoint: 10, orderQuantity: 20 });
+    const restored = restoreYesterdaySettings(state);
+    expect(restored.restored).toBe(true);
+    expect(restored.changed).toBe(true);
+    expect(restored.state.menus.find((item) => item.id === menu.id)?.price).toBe(16);
+    expect(restored.state.discountExpiring).toBe(true);
+    expect(restored.state.emergencyMenuAdjust).toBe(false);
+    expect(restored.state.autoOrderRules.find((rule) => rule.ingredientId === "pork")).toMatchObject({
+      enabled: true,
+      reorderPoint: 40,
+      orderQuantity: 30,
+    });
+    expect(restoreYesterdaySettings(restored.state).changed).toBe(false);
+  });
+
+  it("keeps separate yesterday settings for the second branch", () => {
+    const opened = openSecondBranch(createInitialState("restaurant"), "university");
+    expect(opened.opened).toBe(true);
+    const state = runBusinessDay(opened.state);
+    expect(state.yesterdaySettings?.day).toBe(1);
+    expect(state.secondBranch?.yesterdaySettings?.day).toBe(1);
+
+    const branch = state.secondBranch;
+    if (!branch) throw new Error("2호점이 없습니다.");
+    const branchMenu = branch.menus[0];
+    if (!branchMenu) throw new Error("2호점 메뉴가 없습니다.");
+    const changed = setMenuPrice(branch, branchMenu.id, branchMenu.price + 1);
+    const restored = restoreYesterdaySettings(changed);
+    expect(restored.restored).toBe(true);
+    expect(restored.state.menus.find((item) => item.id === branchMenu.id)?.price).toBe(branchMenu.price);
+  });
+
+  it("applies automatic order presets and detects the active preset", () => {
+    const initial = createInitialState("restaurant");
+    expect(getActiveAutoOrderPreset(initial)).toBeNull();
+
+    let state = initial;
+    for (const preset of AUTO_ORDER_PRESETS) {
+      const result = applyAutoOrderPreset(state, preset.id);
+      expect(result.applied).toBe(true);
+      state = result.state;
+      expect(getActiveAutoOrderPreset(state)).toBe(preset.id);
+      expect(getActiveAutoOrderPreset(runBusinessDay(state))).toBe(preset.id);
+      expect(state.autoOrderRules.some((rule) => rule.enabled)).toBe(true);
+      for (const rule of state.autoOrderRules) {
+        const definition = INGREDIENTS.find((item) => item.id === rule.ingredientId);
+        if (!definition) throw new Error("재료 정의가 없습니다.");
+        expect(rule.reorderPoint).toBeGreaterThanOrEqual(0);
+        expect(rule.reorderPoint).toBeLessThanOrEqual(definition.capacity);
+        expect(rule.orderQuantity).toBeGreaterThanOrEqual(1);
+        expect(rule.orderQuantity).toBeLessThanOrEqual(definition.capacity);
+      }
+    }
+
+    const frugal = applyAutoOrderPreset(initial, "frugal").state;
+    const generous = applyAutoOrderPreset(initial, "generous").state;
+    for (const definition of INGREDIENTS) {
+      const cheap = frugal.autoOrderRules.find((rule) => rule.ingredientId === definition.id);
+      const plenty = generous.autoOrderRules.find((rule) => rule.ingredientId === definition.id);
+      expect(plenty?.reorderPoint ?? 0).toBeGreaterThanOrEqual(cheap?.reorderPoint ?? 0);
+    }
+    expect(applyAutoOrderPreset(initial, "unknown" as never).applied).toBe(false);
   });
 });

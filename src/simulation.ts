@@ -215,6 +215,47 @@ export interface AutoOrderRule {
   orderQuantity: number;
 }
 
+export interface StoreSettingsSnapshot {
+  day: number;
+  menuPrices: Record<string, number>;
+  discountExpiring: boolean;
+  emergencyMenuAdjust: boolean;
+  autoOrderRules: AutoOrderRule[];
+}
+
+export interface RecommendedOrder {
+  ingredientId: IngredientId;
+  quantity: number;
+  estimatedCost: number;
+  dailyNeed: number;
+  currentStock: number;
+  incoming: number;
+}
+
+export interface PlacedRecommendedOrder {
+  ingredientId: IngredientId;
+  quantity: number;
+  cost: number;
+}
+
+export interface RecommendedOrderPlacement {
+  state: BusinessState;
+  orders: PlacedRecommendedOrder[];
+  totalCost: number;
+  skipped: IngredientId[];
+  reason?: string;
+}
+
+export type AutoOrderPresetId = "frugal" | "balanced" | "generous";
+
+export interface AutoOrderPreset {
+  id: AutoOrderPresetId;
+  name: string;
+  description: string;
+  reorderShare: number;
+  orderShare: number;
+}
+
 export interface MenuDraft {
   name: string;
   price: number;
@@ -337,6 +378,7 @@ export interface BusinessState {
   emergencyMenuAdjust: boolean;
   menus: MenuItem[];
   history: DailyReport[];
+  yesterdaySettings: StoreSettingsSnapshot | null;
   secondBranch: BusinessState | null;
 }
 
@@ -2012,6 +2054,7 @@ export function createInitialState(businessType: BusinessTypeId = "restaurant"):
     })),
     menus: module.products.map((product) => ({ ...product, recipe: product.recipe.map((part) => ({ ...part })) })),
     history: [],
+    yesterdaySettings: null,
     secondBranch: null,
   };
 }
@@ -2175,6 +2218,266 @@ export function setAutoOrderRule(
       rule.ingredientId === ingredientId ? { ...rule, enabled, reorderPoint, orderQuantity } : rule,
     ),
   };
+}
+
+function captureStoreSettings(state: BusinessState): StoreSettingsSnapshot {
+  const menuPrices: Record<string, number> = {};
+  for (const menu of state.menus) menuPrices[menu.id] = menu.price;
+  return {
+    day: state.day,
+    menuPrices,
+    discountExpiring: state.discountExpiring,
+    emergencyMenuAdjust: state.emergencyMenuAdjust,
+    autoOrderRules: state.autoOrderRules.map((rule) => ({ ...rule })),
+  };
+}
+
+export function restoreYesterdaySettings(
+  state: BusinessState,
+): { state: BusinessState; restored: boolean; changed: boolean; reason?: string } {
+  const snapshot = state.yesterdaySettings;
+  if (!snapshot) {
+    return {
+      state,
+      restored: false,
+      changed: false,
+      reason: "어제 저장된 설정이 없습니다. 하루 영업을 마치면 생깁니다.",
+    };
+  }
+  let next = state;
+  for (const menu of state.menus) {
+    const price = snapshot.menuPrices[menu.id];
+    if (typeof price === "number" && Number.isFinite(price)) {
+      next = setMenuPrice(next, menu.id, price);
+    }
+  }
+  next = setExpiryResponse(next, {
+    discountExpiring: snapshot.discountExpiring,
+    emergencyMenuAdjust: snapshot.emergencyMenuAdjust,
+  });
+  const savedRules = new Map(snapshot.autoOrderRules.map((rule) => [rule.ingredientId, rule]));
+  for (const rule of state.autoOrderRules) {
+    const saved = savedRules.get(rule.ingredientId);
+    if (!saved) continue;
+    next = setAutoOrderRule(next, rule.ingredientId, {
+      enabled: saved.enabled,
+      reorderPoint: saved.reorderPoint,
+      orderQuantity: saved.orderQuantity,
+    });
+  }
+  const changed =
+    next.discountExpiring !== state.discountExpiring ||
+    next.emergencyMenuAdjust !== state.emergencyMenuAdjust ||
+    next.menus.some((menu, index) => menu.price !== state.menus[index]?.price) ||
+    next.autoOrderRules.some((rule, index) => {
+      const before = state.autoOrderRules[index];
+      return (
+        !before ||
+        before.enabled !== rule.enabled ||
+        before.reorderPoint !== rule.reorderPoint ||
+        before.orderQuantity !== rule.orderQuantity
+      );
+    });
+  return { state: next, restored: true, changed };
+}
+
+export const AUTO_ORDER_PRESETS: readonly AutoOrderPreset[] = [
+  {
+    id: "frugal",
+    name: "절약형",
+    description: "창고의 10%가 남으면 20%를 주문해요. 재고 부담이 적어요.",
+    reorderShare: 0.1,
+    orderShare: 0.2,
+  },
+  {
+    id: "balanced",
+    name: "표준형",
+    description: "창고의 25%가 남으면 40%를 주문해요. 품절과 재고의 균형을 맞춰요.",
+    reorderShare: 0.25,
+    orderShare: 0.4,
+  },
+  {
+    id: "generous",
+    name: "넉넉형",
+    description: "창고의 40%가 남으면 60%를 주문해요. 바쁜 날 품절을 줄여요.",
+    reorderShare: 0.4,
+    orderShare: 0.6,
+  },
+];
+
+function getCapacityLimitedDemand(state: BusinessState): number {
+  const wanted = estimateCustomerDemand(state);
+  if (wanted <= 0) return 0;
+  return Math.max(0, Math.min(wanted, getServiceCapacity(state), getSeatCapacity(state)));
+}
+
+function getExpectedDailyUsage(state: BusinessState): Map<IngredientId, number> {
+  const usage = new Map<IngredientId, number>();
+  for (const definition of INGREDIENTS) usage.set(definition.id, 0);
+  const totalDemand = getCapacityLimitedDemand(state);
+  if (totalDemand <= 0) return usage;
+  const soldByMenu = allocateDemand(state, totalDemand);
+  for (const menu of state.menus) {
+    const servings = soldByMenu.get(menu.id) ?? 0;
+    if (servings <= 0) continue;
+    for (const part of menu.recipe) {
+      usage.set(part.ingredientId, (usage.get(part.ingredientId) ?? 0) + servings * part.quantity);
+    }
+  }
+  return usage;
+}
+
+function getSupplierDeliveryDays(state: BusinessState, definition: IngredientDefinition): number {
+  const supplier = SUPPLIERS.find((item) => item.id === definition.supplierId);
+  if (!supplier) return 1;
+  return Math.max(1, supplier.deliveryDays - getLogisticsLevel(state).deliverySpeedup);
+}
+
+export function getRecommendedOrders(state: BusinessState): RecommendedOrder[] {
+  const usage = getExpectedDailyUsage(state);
+  const recommended: RecommendedOrder[] = [];
+  for (const definition of INGREDIENTS) {
+    const expected = usage.get(definition.id) ?? 0;
+    if (expected <= 0) continue;
+    const dailyNeed = Math.max(1, Math.ceil(expected));
+    const deliveryDays = getSupplierDeliveryDays(state, definition);
+    const coverageDays = Math.min(deliveryDays + 1, Math.max(1, definition.shelfLifeDays));
+    const target = dailyNeed * coverageDays;
+    const currentStock = getStock(state, definition.id);
+    const incoming = state.supplierOrders
+      .filter((order) => order.ingredientId === definition.id && order.status === "pending")
+      .reduce((sum, order) => sum + order.quantity, 0);
+    const capacity = getIngredientCapacity(state, definition);
+    const freeCapacity = Math.max(0, capacity - currentStock - incoming);
+    const shortfall = Math.max(0, target - currentStock - incoming);
+    if (shortfall <= 0 || freeCapacity <= 0) continue;
+    const quantity = Math.min(freeCapacity, Math.ceil(shortfall / 5) * 5);
+    if (quantity <= 0) continue;
+    const supplierState = state.suppliers.find((item) => item.supplierId === definition.supplierId);
+    const supplier = SUPPLIERS.find((item) => item.id === definition.supplierId);
+    const listedPrice = supplierState?.unitPrice ?? supplier?.unitPrice ?? 0;
+    const unitPrice = Math.round(listedPrice * (1 - getPurchaseDiscount(state)) * 100) / 100;
+    recommended.push({
+      ingredientId: definition.id,
+      quantity,
+      estimatedCost: Math.round(quantity * unitPrice * 100) / 100,
+      dailyNeed,
+      currentStock,
+      incoming,
+    });
+  }
+  return recommended;
+}
+
+export function placeRecommendedOrders(state: BusinessState): RecommendedOrderPlacement {
+  const recommendations = getRecommendedOrders(state);
+  if (!recommendations.length) {
+    return {
+      state,
+      orders: [],
+      totalCost: 0,
+      skipped: [],
+      reason: "지금은 추천 발주할 재료가 없어요.",
+    };
+  }
+  let working = state;
+  const orders: PlacedRecommendedOrder[] = [];
+  const skipped: IngredientId[] = [];
+  for (const recommendation of recommendations) {
+    const placed = placeSupplierOrder(working, recommendation.ingredientId, recommendation.quantity);
+    if (placed.order) {
+      working = placed.state;
+      orders.push({
+        ingredientId: placed.order.ingredientId,
+        quantity: placed.order.quantity,
+        cost: placed.order.totalCost,
+      });
+    } else {
+      skipped.push(recommendation.ingredientId);
+    }
+  }
+  if (!orders.length) {
+    return {
+      state,
+      orders: [],
+      totalCost: 0,
+      skipped,
+      reason: "보유 현금이 부족해 추천 발주를 넣지 못했어요.",
+    };
+  }
+  const totalCost = Math.round(orders.reduce((sum, order) => sum + order.cost, 0) * 100) / 100;
+  return { state: working, orders, totalCost, skipped };
+}
+
+function getPresetRuleMap(
+  state: BusinessState,
+  preset: AutoOrderPreset,
+): Map<IngredientId, AutoOrderRule> {
+  const used = new Set<IngredientId>();
+  for (const menu of state.menus) {
+    for (const part of menu.recipe) used.add(part.ingredientId);
+  }
+  const rules = new Map<IngredientId, AutoOrderRule>();
+  for (const definition of INGREDIENTS) {
+    if (!used.has(definition.id)) {
+      rules.set(definition.id, {
+        ingredientId: definition.id,
+        enabled: false,
+        reorderPoint: 0,
+        orderQuantity: 1,
+      });
+      continue;
+    }
+    const reorderPoint = clamp(
+      Math.max(5, Math.ceil((definition.capacity * preset.reorderShare) / 5) * 5),
+      1,
+      definition.capacity,
+    );
+    const orderQuantity = clamp(
+      Math.max(5, Math.ceil((definition.capacity * preset.orderShare) / 5) * 5),
+      1,
+      definition.capacity,
+    );
+    rules.set(definition.id, {
+      ingredientId: definition.id,
+      enabled: true,
+      reorderPoint,
+      orderQuantity,
+    });
+  }
+  return rules;
+}
+
+export function applyAutoOrderPreset(
+  state: BusinessState,
+  presetId: AutoOrderPresetId,
+): { state: BusinessState; applied: boolean; reason?: string } {
+  const preset = AUTO_ORDER_PRESETS.find((item) => item.id === presetId);
+  if (!preset) return { state, applied: false, reason: "알 수 없는 자동 발주 프리셋입니다." };
+  const presetRules = getPresetRuleMap(state, preset);
+  const autoOrderRules = state.autoOrderRules.map(
+    (rule) => presetRules.get(rule.ingredientId) ?? rule,
+  );
+  return { state: { ...state, autoOrderRules }, applied: true };
+}
+
+export function getActiveAutoOrderPreset(state: BusinessState): AutoOrderPresetId | null {
+  for (const preset of AUTO_ORDER_PRESETS) {
+    const presetRules = getPresetRuleMap(state, preset);
+    const matches =
+      state.autoOrderRules.length === INGREDIENTS.length &&
+      state.autoOrderRules.every((rule) => {
+        const expected = presetRules.get(rule.ingredientId);
+        return (
+          expected !== undefined &&
+          expected.enabled === rule.enabled &&
+          expected.reorderPoint === rule.reorderPoint &&
+          expected.orderQuantity === rule.orderQuantity
+        );
+      });
+    if (matches) return preset.id;
+  }
+  return null;
 }
 
 function getExpiringSoonIngredients(state: BusinessState): Set<IngredientId> {
@@ -3943,7 +4246,11 @@ function runSingleBusinessDay(state: BusinessState): BusinessState {
 
 export function runBusinessDay(state: BusinessState): BusinessState {
   if (state.closedOn !== null) return state;
-  if (!state.secondBranch) return runSingleBusinessDay(state);
+  const mainYesterday = captureStoreSettings(state);
+  if (!state.secondBranch) {
+    return { ...runSingleBusinessDay(state), yesterdaySettings: mainYesterday };
+  }
+  const branchYesterday = captureStoreSettings(state.secondBranch);
   const mainNext = runSingleBusinessDay({ ...state, secondBranch: null });
   const branchInput: BusinessState = {
     ...state.secondBranch,
@@ -3964,9 +4271,17 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     cash: 0,
     cashShortageDays: 0,
     closedOn: null,
+    yesterdaySettings: branchYesterday,
   };
   if (!mainReport || !branchReport) {
-    return { ...mainNext, cash: finalCash, cashShortageDays, closedOn, secondBranch: storedBranch };
+    return {
+      ...mainNext,
+      cash: finalCash,
+      cashShortageDays,
+      closedOn,
+      yesterdaySettings: mainYesterday,
+      secondBranch: storedBranch,
+    };
   }
   const branchResult: BranchResult = {
     branchId: "second-branch",
@@ -3992,6 +4307,7 @@ export function runBusinessDay(state: BusinessState): BusinessState {
     cash: finalCash,
     cashShortageDays,
     closedOn,
+    yesterdaySettings: mainYesterday,
     secondBranch: storedBranch,
     history: [combinedReport, ...mainNext.history.slice(1)],
   };
