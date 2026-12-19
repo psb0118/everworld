@@ -1,4 +1,3 @@
-import * as THREE from "three";
 import "./style.css";
 import {
   ACQUISITION_TARGETS,
@@ -122,6 +121,7 @@ import {
   type RegionId,
 } from "./simulation";
 import { clearSave, loadSave, writeSave, type SaveLoadResult } from "./save";
+import { buildStoreSceneModel, createStoreScene, type StoreSceneController } from "./storeScene";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("앱 컨테이너를 찾을 수 없습니다.");
@@ -129,7 +129,7 @@ if (!app) throw new Error("앱 컨테이너를 찾을 수 없습니다.");
 let state: BusinessState = createInitialState();
 let selectedBusinessType: BusinessTypeId = "restaurant";
 let gameStarted = false;
-let sceneCleanup: (() => void) | undefined;
+let storeScene: StoreSceneController | undefined;
 const expiryDiscountPercent = Math.round(EXPIRY_POLICY.discountRate * 100);
 const expandablePanelIds: readonly ExpansionFeatureId[] = ["branch", "hq", "franchise", "acquisition", "region"];
 const expandedPanels = new Set<ExpansionFeatureId>();
@@ -271,8 +271,11 @@ app.innerHTML = `
       </section>
       <section class="scene-card" id="sceneSection">
         <div class="scene-heading"><div><p class="eyebrow">매장 풍경</p><h2 id="sceneTitle">우리 식당</h2></div><span class="scene-caption" id="businessTypeCaption">나의 첫 번째 매장</span></div>
-        <div id="storeScene" class="store-scene" aria-label="식당 내부 3D 장면"></div>
-        <div class="scene-foot"><span>메뉴와 주방은 앞으로 직접 확장할 수 있어.</span><span>영업일 제 <b id="sceneDay">1</b>일</span></div>
+        <div class="scene-stage">
+          <div id="storeScene" class="store-scene" role="group" aria-label="매장 내부 3D 장면"></div>
+          <div class="scene-overlay" aria-hidden="true"><span id="sceneStatusBadge" class="scene-status">영업 준비</span><span id="sceneStoreBadge" class="scene-store-badge">본점</span></div>
+        </div>
+        <div class="scene-foot"><span id="sceneSummary">직원 2명 · 시설 1단계</span><span>영업일 제 <b id="sceneDay">1</b>일</span></div>
       </section>
       <section class="panel goal-panel" id="goalSection">
         <div class="section-heading"><div><p class="eyebrow">목표 수첩</p><h2>단계별 목표</h2></div><span class="grade-badge" id="goalBadge">-</span></div>
@@ -1421,8 +1424,9 @@ function render(options: { save?: boolean } = {}): void {
   const module = getIndustryModule(state.businessType);
   if (activeStore === "branch" && !state.secondBranch) activeStore = "main";
   const view = getViewedState();
-  $("#sceneTitle").textContent = state.businessName;
-  $("#businessTypeCaption").textContent = `${getBusinessType(state.businessType).name} · ${module.operationName}`;
+  const sceneModule = getIndustryModule(view.businessType);
+  $("#sceneTitle").textContent = view.businessName;
+  $("#businessTypeCaption").textContent = `${getBusinessType(view.businessType).name} · ${sceneModule.operationName}`;
   $("#introTitle").textContent = module.introTitle;
   $("#introDescription").textContent = module.introDescription;
   $("#menuHeading").textContent = module.productManagementLabel;
@@ -1554,6 +1558,25 @@ function render(options: { save?: boolean } = {}): void {
   $("#facilityValue").textContent = `${module.seatLabel} ${seat.level} · ${module.kitchenLabel} ${kitchen.level} · ${module.interiorLabel} ${interior.level}`;
   $("#facilityHint").textContent = `${module.seatLabel}: 하루 ${module.customerLabel} 한도, ${module.kitchenLabel}: ${module.prepLabel} 처리 시간, ${module.interiorLabel}: 수요와 리뷰 평점을 높여.`;
   $("#facilityList").innerHTML = renderFacilities(view);
+  const sceneModel = buildStoreSceneModel(view, {
+    storeLabel: activeStore === "branch" ? "2호점" : "본점",
+    health,
+  });
+  storeScene?.update(sceneModel);
+  const sceneElement = $("#storeScene");
+  sceneElement.setAttribute("aria-label", sceneModel.ariaLabel);
+  sceneElement.dataset.businessType = sceneModel.businessType;
+  sceneElement.dataset.status = sceneModel.status;
+  sceneElement.dataset.seatLevel = String(sceneModel.facilities.seatLevel);
+  sceneElement.dataset.kitchenLevel = String(sceneModel.facilities.kitchenLevel);
+  sceneElement.dataset.interiorLevel = String(sceneModel.facilities.interiorLevel);
+  sceneElement.dataset.staffCount = String(sceneModel.staff.serviceCount + sceneModel.staff.kitchenCount);
+  sceneElement.dataset.manager = String(sceneModel.staff.manager);
+  const statusBadge = $("#sceneStatusBadge");
+  statusBadge.textContent = sceneModel.statusLabel;
+  statusBadge.className = `scene-status scene-status-${sceneModel.status}`;
+  $("#sceneStoreBadge").textContent = sceneModel.storeLabel;
+  $("#sceneSummary").textContent = sceneModel.summaryText;
   if (gameStarted && options.save !== false) persistState();
 }
 
@@ -1601,69 +1624,6 @@ function persistState(): void {
   const result = writeSave(storage, state);
   if (result.ok) showSaveStatus("자동 저장됨", result.savedAt);
   else showSaveStatus("저장 실패", result.message, true);
-}
-
-function createStoreScene(mount: HTMLElement): () => void {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#d9d2c4");
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
-  camera.position.set(7, 6, 9);
-  camera.lookAt(0, 0.8, 0);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  mount.appendChild(renderer.domElement);
-
-  scene.add(new THREE.HemisphereLight(0xfff4df, 0x66584b, 2.1));
-  const sunlight = new THREE.DirectionalLight(0xffffff, 2.4);
-  sunlight.position.set(-4, 9, 5);
-  scene.add(sunlight);
-
-  const materials: THREE.MeshStandardMaterial[] = [];
-  const geometries: THREE.BufferGeometry[] = [];
-  const addBox = (width: number, height: number, depth: number, color: string, x: number, y: number, z: number): void => {
-    const geometry = new THREE.BoxGeometry(width, height, depth);
-    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.88 });
-    geometries.push(geometry);
-    materials.push(material);
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z);
-    scene.add(mesh);
-  };
-
-  addBox(10, 0.25, 8, "#a88a67", 0, -0.15, 0);
-  addBox(10, 3.8, 0.18, "#eee4d2", 0, 1.75, -4);
-  addBox(0.18, 3.8, 8, "#e6d7c0", -5, 1.75, 0);
-  addBox(0.18, 3.8, 8, "#e6d7c0", 5, 1.75, 0);
-  addBox(3.2, 1.1, 0.9, "#76513d", 0, 0.55, -2.9);
-  addBox(3.4, 0.12, 1, "#bd9165", 0, 1.14, -2.9);
-  for (const x of [-2.3, 0, 2.3]) {
-    addBox(1.15, 0.16, 0.85, "#b78b61", x, 0.72, 0.3);
-    for (const z of [-0.35, 0.95]) addBox(0.14, 0.65, 0.14, "#684a38", x, 0.32, z);
-    addBox(0.42, 0.12, 0.42, "#54776a", x, 0.48, -0.45);
-  }
-  addBox(1.5, 0.08, 0.08, "#b77a42", -2.8, 2.6, -3.88);
-  addBox(1.5, 0.08, 0.08, "#b77a42", 2.8, 2.6, -3.88);
-
-  const resize = (): void => {
-    const width = Math.max(1, mount.clientWidth);
-    const height = Math.max(1, mount.clientHeight);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height, false);
-    renderer.render(scene, camera);
-  };
-  const observer = new ResizeObserver(resize);
-  observer.observe(mount);
-  resize();
-
-  return () => {
-    observer.disconnect();
-    for (const geometry of geometries) geometry.dispose();
-    for (const material of materials) material.dispose();
-    renderer.dispose();
-    renderer.domElement.remove();
-  };
 }
 
 let actionMessageTimer: number | undefined;
@@ -2281,11 +2241,11 @@ if (savedGame.ok) {
 }
 renderStartup();
 if (startupMessage) $("#startupNotice").textContent = startupMessage;
-sceneCleanup = createStoreScene($("#storeScene"));
-window.addEventListener("beforeunload", () => sceneCleanup?.(), { once: true });
+storeScene = createStoreScene($("#storeScene"));
+window.addEventListener("beforeunload", () => storeScene?.dispose(), { once: true });
 render({ save: false });
 if (savedGame.ok) showSaveStatus("불러옴", savedGame.savedAt);
 updateShellOffset();
 updateActiveSectionTab();
 updateMenuCostPreview();
-if (import.meta.hot) import.meta.hot.dispose(() => sceneCleanup?.());
+if (import.meta.hot) import.meta.hot.dispose(() => storeScene?.dispose());

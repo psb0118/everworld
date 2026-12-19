@@ -481,12 +481,23 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
+.scene-stage {
+  position: relative;
+}
+
 .store-scene {
+  position: relative;
   height: 360px;
   width: 100%;
+  overflow: hidden;
   background: #d9d2c4;
   border-top: 1px solid var(--line-soft);
   border-bottom: 1px solid var(--line-soft);
+}
+
+.store-scene.scene-fallback-active {
+  overflow-y: auto;
+  background: var(--surface-2);
 }
 
 .store-scene canvas {
@@ -495,11 +506,192 @@ input[type="checkbox"] {
   height: 100%;
 }
 
+.scene-overlay {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.scene-status,
+.scene-store-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.scene-status {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.scene-status-healthy {
+  background: #e8f2ed;
+  border-color: #9fc9b9;
+  color: var(--green);
+}
+
+.scene-status-caution {
+  background: var(--yellow-soft);
+  border-color: #d9bd6c;
+  color: #6b5200;
+}
+
+.scene-status-warning {
+  background: #ffe8d5;
+  border-color: #dba06c;
+  color: #8a4416;
+}
+
+.scene-status-critical,
+.scene-status-closed {
+  background: var(--red-soft);
+  border-color: #d59b94;
+  color: var(--red);
+}
+
+.scene-store-badge {
+  background: rgba(32, 35, 58, 0.86);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #fff7e6;
+}
+
+.scene-fallback {
+  min-height: 100%;
+  padding: 42px 16px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 0.8fr);
+  gap: 10px 14px;
+  align-content: start;
+  color: var(--ink);
+}
+
+.scene-fallback-copy strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.scene-fallback-copy p {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.scene-fallback-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  min-height: 105px;
+  padding: 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--scene-wall, var(--surface));
+  box-shadow: inset 0 -20px 0 var(--scene-floor, var(--line-soft));
+}
+
+.fallback-counter {
+  flex: 0 0 100%;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--scene-counter, var(--ink-2));
+}
+
+.fallback-props,
+.fallback-staff {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+}
+
+.fallback-prop {
+  width: 26px;
+  height: 15px;
+  border: 1px solid rgba(32, 35, 58, 0.18);
+  border-radius: 4px;
+  background: var(--scene-furniture, var(--muted));
+}
+
+.fallback-person {
+  display: inline-block;
+  width: 12px;
+  height: 22px;
+  border: 1px solid rgba(32, 35, 58, 0.15);
+  border-radius: 6px 6px 3px 3px;
+}
+
+.fallback-person.service {
+  background: var(--coral);
+}
+
+.fallback-person.kitchen {
+  background: #e5b33c;
+}
+
+.fallback-person.manager {
+  background: #3d4b72;
+}
+
+.fallback-empty {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.scene-fallback-facts {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.scene-fallback-facts > div {
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+}
+
+.scene-fallback-facts dt {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.scene-fallback-facts dd {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
 .scene-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 10px 18px;
   background: #f4f1e9;
   color: var(--ink-2);
@@ -3006,6 +3198,20 @@ input[type="checkbox"] {
 
   .store-scene {
     height: 250px;
+  }
+
+  .scene-fallback {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 38px 12px 10px;
+  }
+
+  .scene-fallback-plan {
+    display: none;
+  }
+
+  .scene-fallback-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .intro-row {
