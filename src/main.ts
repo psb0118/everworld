@@ -206,7 +206,7 @@ function mutateActiveStore<T extends { state: BusinessState }>(action: (store: B
 const eyebrow = (text: string): string => `<p class="eyebrow">${text}</p>`;
 
 app.innerHTML = `
-  <div id="startupScreen" class="startup-screen" role="dialog" aria-modal="true" aria-label="업종 선택 창업">
+  <div id="startupScreen" class="startup-screen" role="dialog" aria-modal="true" aria-hidden="false" aria-label="업종 선택 창업">
     <div class="startup-card">
       <div class="startup-intro">
         ${eyebrow("새 가게 열기")}
@@ -222,7 +222,7 @@ app.innerHTML = `
       </div>
     </div>
   </div>
-  <div id="closureScreen" class="startup-screen closure-screen hidden" role="dialog" aria-modal="true" aria-label="폐업 안내">
+  <div id="closureScreen" class="startup-screen closure-screen hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="폐업 안내">
     <div class="startup-card closure-card">
       <div class="startup-intro">
         ${eyebrow("영업 종료")}
@@ -1470,6 +1470,13 @@ function renderClosure(health: FinancialHealth, tips: RecoveryTip[]): void {
   $("#closureRecoveryList").innerHTML = renderRecoveryList(tips);
 }
 
+function setStartupOverlayHidden(selector: string, hidden: boolean): void {
+  const element = document.querySelector<HTMLElement>(selector);
+  if (!element) return;
+  element.classList.toggle("hidden", hidden);
+  element.setAttribute("aria-hidden", hidden ? "true" : "false");
+}
+
 function resetGame(): void {
   const storage = getSaveStorage();
   if (storage) clearSave(storage);
@@ -1479,8 +1486,8 @@ function resetGame(): void {
   expandedPanels.clear();
   openReportDays.clear();
   state = createInitialState();
-  $("#startupScreen").classList.remove("hidden");
-  $("#closureScreen").classList.add("hidden");
+  setStartupOverlayHidden("#startupScreen", false);
+  setStartupOverlayHidden("#closureScreen", true);
   showSaveStatus("자동 저장", "");
   renderStartup();
   render({ save: false });
@@ -1650,7 +1657,7 @@ function render(options: { save?: boolean } = {}): void {
   riskBadge.className = `grade-badge risk-badge risk-${health.level}`;
   $("#riskPanelBody").innerHTML = renderRiskPanel(health, recoveryTips);
   const closed = state.closedOn !== null;
-  $("#closureScreen").classList.toggle("hidden", !closed);
+  setStartupOverlayHidden("#closureScreen", !closed);
   if (closed) renderClosure(health, recoveryTips);
   const seat = getSeatUpgrade(view);
   const kitchen = getKitchenEquipment(view);
@@ -2322,7 +2329,7 @@ $("#startBusiness").addEventListener("click", () => {
   state = result.state;
   gameStarted = true;
   activeStore = "main";
-  $("#startupScreen").classList.add("hidden");
+  setStartupOverlayHidden("#startupScreen", true);
   render();
 });
 
@@ -2405,7 +2412,7 @@ let startupMessage = "";
 if (savedGame.ok) {
   state = savedGame.state;
   gameStarted = true;
-  $("#startupScreen").classList.add("hidden");
+  setStartupOverlayHidden("#startupScreen", true);
 } else if (savedGame.reason !== "empty") {
   startupMessage = savedGame.message;
 }
