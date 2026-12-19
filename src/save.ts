@@ -131,7 +131,8 @@ function isIngredientStock(value: unknown): boolean {
     isRecord(value) &&
     typeof value.id === "string" &&
     ingredientIds.has(value.id) &&
-    isFiniteNumber(value.quantity)
+    isFiniteNumber(value.quantity) &&
+    value.quantity >= 0
   );
 }
 
