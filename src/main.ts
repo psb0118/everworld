@@ -104,12 +104,14 @@ import {
   type RecipeRequirement,
   type RegionId,
 } from "./simulation";
+import { clearSave, loadSave, writeSave, type SaveLoadResult } from "./save";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("앱 컨테이너를 찾을 수 없습니다.");
 
 let state: BusinessState = createInitialState();
 let selectedBusinessType: BusinessTypeId = "restaurant";
+let gameStarted = false;
 let sceneCleanup: (() => void) | undefined;
 const expiryDiscountPercent = Math.round(EXPIRY_POLICY.discountRate * 100);
 
@@ -135,6 +137,10 @@ app.innerHTML = `
       <div><small>보유 현금</small><strong id="cashValue">-</strong></div>
       <div><small>브랜드 평판</small><strong id="reputationValue">-</strong></div>
       <div><small>영업일</small><strong id="dayValue">-</strong></div>
+    </div>
+    <div class="save-controls">
+      <span id="saveStatus" class="save-status" role="status">자동 저장</span>
+      <button id="newGame" type="button" class="new-game-button">새 게임</button>
     </div>
   </header>
   <main class="layout">
@@ -906,7 +912,7 @@ function renderStaff(): string {
   }).join("");
 }
 
-function render(): void {
+function render(options: { save?: boolean } = {}): void {
   const module = getIndustryModule(state.businessType);
   $("#sceneTitle").textContent = state.businessName;
   $("#businessTypeCaption").textContent = `${getBusinessType(state.businessType).name} · ${module.operationName}`;
@@ -1019,6 +1025,53 @@ function render(): void {
   $("#facilityValue").textContent = `${module.seatLabel} ${seat.level} · ${module.kitchenLabel} ${kitchen.level} · ${module.interiorLabel} ${interior.level}`;
   $("#facilityHint").textContent = `${module.seatLabel}: 하루 ${module.customerLabel} 한도, ${module.kitchenLabel}: ${module.prepLabel} 처리 시간, ${module.interiorLabel}: 수요와 리뷰 평점을 높여.`;
   $("#facilityList").innerHTML = renderFacilities();
+  if (gameStarted && options.save !== false) persistState();
+}
+
+function getSaveStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readSavedGame(): SaveLoadResult {
+  const storage = getSaveStorage();
+  if (!storage) {
+    return { ok: false, reason: "unreadable", message: "브라우저 저장소를 사용할 수 없습니다." };
+  }
+  return loadSave(storage);
+}
+
+function formatSaveTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+function showSaveStatus(label: string, detail: string, isError = false): void {
+  const status = $<HTMLSpanElement>("#saveStatus");
+  status.classList.toggle("error", isError);
+  if (isError) {
+    status.textContent = label;
+    status.title = detail;
+    return;
+  }
+  const time = formatSaveTime(detail);
+  status.textContent = time ? `${label} · ${time}` : label;
+  status.title = "이 브라우저에 자동 저장됩니다.";
+}
+
+function persistState(): void {
+  const storage = getSaveStorage();
+  if (!storage) {
+    showSaveStatus("저장 사용 불가", "브라우저 저장소를 사용할 수 없습니다.", true);
+    return;
+  }
+  const result = writeSave(storage, state);
+  if (result.ok) showSaveStatus("자동 저장됨", result.savedAt);
+  else showSaveStatus("저장 실패", result.message, true);
 }
 
 function createStoreScene(mount: HTMLElement): () => void {
@@ -1551,13 +1604,39 @@ $("#startBusiness").addEventListener("click", () => {
     return;
   }
   state = result.state;
+  gameStarted = true;
   $("#startupScreen").classList.add("hidden");
   render();
 });
 
+$("#newGame").addEventListener("click", () => {
+  if (!window.confirm("저장된 경영을 지우고 새 게임을 시작할까?")) return;
+  const storage = getSaveStorage();
+  if (storage) clearSave(storage);
+  gameStarted = false;
+  selectedBusinessType = "restaurant";
+  state = createInitialState();
+  $("#startupScreen").classList.remove("hidden");
+  showSaveStatus("자동 저장", "");
+  renderStartup();
+  render({ save: false });
+  updateMenuCostPreview();
+});
+
+const savedGame = readSavedGame();
+let startupMessage = "";
+if (savedGame.ok) {
+  state = savedGame.state;
+  gameStarted = true;
+  $("#startupScreen").classList.add("hidden");
+} else if (savedGame.reason !== "empty") {
+  startupMessage = savedGame.message;
+}
 renderStartup();
+if (startupMessage) $("#startupNotice").textContent = startupMessage;
 sceneCleanup = createStoreScene($("#storeScene"));
 window.addEventListener("beforeunload", () => sceneCleanup?.(), { once: true });
-render();
+render({ save: false });
+if (savedGame.ok) showSaveStatus("불러옴", savedGame.savedAt);
 updateMenuCostPreview();
 if (import.meta.hot) import.meta.hot.dispose(() => sceneCleanup?.());
